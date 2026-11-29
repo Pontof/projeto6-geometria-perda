@@ -38,6 +38,69 @@ o da matriz de Fisher e o passo do gradiente descendente?
 - **Quando consideramos refutada:** se o gradiente natural também piorar
   com a reescala, ou se o gradiente descendente não piorar.
 
-## Condições e limitações (a preencher depois)
-- Condições em que o resultado vale: (...)
-- Limitações: (...)
+---
+
+# Registro de execuções (adicionado após a escrita das hipóteses)
+
+As hipóteses e previsões acima foram escritas e commitadas antes de
+qualquer execução. As seções abaixo foram acrescentadas depois.
+
+## Execução 1 (exploratória, dados sintéticos)
+- Configuração: MLP (20-32-3, tanh), lote completo, 500 exemplos
+  sintéticos sem ruído, 1 semente, η ∈ {0,1; 0,3; 1; 3}.
+- Resultado: λmax(H) subiu até ≈ 0,7 e depois caiu; só para η = 3 o
+  autovalor cruzou 2/η, e por pouco. Para os demais η, o limite 2/η nunca
+  foi atingido, e a perda caiu quase a zero.
+- Conclusão: essa configuração não permitiu testar a H10.4. Os dados eram
+  fáceis demais e a perda zerou antes de a curvatura chegar ao limite.
+
+## Mudanças feitas depois da Execução 1 (declaradas)
+- Valores de η alterados para {1; 2; 3; 5}, escolhidos por tentativa para
+  que 2/η ficasse na faixa de curvatura observada (≈ 0,4 a 2).
+- Acrescentado ruído de 20% nos rótulos.
+- Medições mais frequentes no início do treino e 5 sementes.
+- Estas escolhas foram feitas após ver o primeiro resultado.
+
+## Execução 2 (sintético, 5 sementes, 20% de ruído)
+- Configuração: mesma rede, η ∈ {1; 2; 3; 5}, 1500 épocas, λmax por
+  iteração de potências (20 passos).
+- Nenhuma das 20 execuções divergiu.
+- Valores lidos da figura (aproximados):
+
+| η | 2/η | Comportamento de λmax(H) |
+|---|-----|--------------------------|
+| 1 | 2,0 | pico ≈ 1,05, abaixo do limite |
+| 2 | 1,0 | pico ≈ 1,0, encosta no limite |
+| 3 | 0,67 | platô ≈ 0,7 a 0,8, ligeiramente acima do limite |
+| 5 | 0,4 | pico ≈ 0,95, depois platô ≈ 0,5, acima do limite; a perda sobe e volta a cair |
+
+- Em todos os casos λmax(H) cai no final, quando a perda tende a zero.
+
+## Status das hipóteses
+- **H10.4:** parcialmente apoiada. Para η = 2, 3 e 5, λmax(H) alcança ou
+  ultrapassa 2/η sem divergência (platô 10% a 25% acima do limite). Para
+  η = 1 a hipótese não foi testada. Não está confirmada de forma
+  definitiva: faltam dados reais (MNIST).
+- **H10.5:** ainda não testada.
+- **H10.6:** ainda não testada.
+
+# Condições e limitações
+
+## Em que condições o resultado vale
+- Rede de uma camada oculta com tanh, entropia cruzada, lote completo,
+  dados sintéticos com 20% de ruído nos rótulos.
+- Gradiente descendente com passo fixo.
+
+## Limitações
+- Dados sintéticos; falta repetir com o subconjunto do MNIST.
+- Valores de η escolhidos depois de ver o primeiro resultado, e não
+  exatamente em escala logarítmica como previsto no plano.
+- λmax(H) estimado por iteração de potências com 20 passos; o erro dessa
+  estimativa não foi quantificado.
+- A curva exibida é a média de 5 sementes; a faixa mostrada vai do
+  mínimo ao máximo.
+- O platô fica acima de 2/η (10% a 25%), e não exatamente em torno dele.
+  Uma explicação possível é que o modelo quadrático só vale localmente,
+  mas isso não foi testado.
+- Para η = 1 o limite não foi atingido, então a hipótese não pôde ser
+  avaliada nesse caso.
