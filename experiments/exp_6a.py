@@ -1,5 +1,6 @@
 import json
 import sys
+from math import erfc, sqrt
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -19,19 +20,15 @@ from src.models import MLP, RegressaoLogisticaBinaria, perda_exemplo
 
 def carregar_mnist_binario(n_train: int = 10000, noise_rate: float = 0.0, seed: int = 42):
     """Carrega subconjunto binário do MNIST (par=0, ímpar=1) com ruído simétrico."""
-    transform = transforms.Compose([
-        transforms.ToTensor(),
-        transforms.Normalize((0.1307,), (0.3081,)),
-    ])
     data_dir = ROOT / "data"
-    treino = datasets.MNIST(root=str(data_dir), train=True, download=True, transform=transform)
+    treino = datasets.MNIST(root=str(data_dir), train=True, download=True)
 
     gen = torch.Generator().manual_seed(seed)
     idx = torch.randperm(len(treino), generator=gen)[:n_train]
 
     X = treino.data[idx].float().view(n_train, -1) / 255.0
     X = (X - 0.1307) / 0.3081
-    y_limpo = (treino.targets[idx] % 2).float()  # 0 = par, 1 = ímpar
+    y_limpo = (treino.targets[idx] % 2).long()  # 0 = par, 1 = ímpar
 
     n_ruido = int(round(n_train * noise_rate))
     is_noisy = torch.zeros(n_train, dtype=torch.bool)
@@ -40,7 +37,7 @@ def carregar_mnist_binario(n_train: int = 10000, noise_rate: float = 0.0, seed: 
         is_noisy[idx_ruido] = True
 
     y_observado = y_limpo.clone()
-    y_observado[is_noisy] = 1.0 - y_observado[is_noisy]
+    y_observado[is_noisy] = 1 - y_observado[is_noisy]
     return X, y_observado, is_noisy
 
 
@@ -51,8 +48,7 @@ def selecionar_monitorados(is_noisy: torch.Tensor, k_total: int = 200, seed: int
     idx_limpos = torch.where(~is_noisy)[0]
 
     if len(idx_ruidosos) == 0:
-        perm = idx_limpos[torch.randperm(len(idx_limpos), generator=gen)[:k_total]]
-        return perm
+        return idx_limpos[torch.randperm(len(idx_limpos), generator=gen)[:k_total]]
 
     k_ruido = min(k_total // 2, len(idx_ruidosos))
     k_limpo = k_total - k_ruido
@@ -73,12 +69,10 @@ def mann_whitney_u_unilateral(amostra_maior: np.ndarray, amostra_menor: np.ndarr
     if sigma == 0:
         return 1.0
     z = (u_stat - mu) / sigma
-    from math import erfc, sqrt
-    p_val = 0.5 * erfc(z / sqrt(2.0))
-    return float(p_val)
+    return float(0.5 * erfc(z / sqrt(2.0)))
 
 
-def avaliar_monitorados(model, X_mon, y_mon, num_vectors: int = 20, seed: int = 0):
+def avaliar_monitorados(model, X_mon, y_mon, eh_binaria: bool, num_vectors: int = 16, seed: int = 0):
     """Mede perda individual e traço de Hutchinson por exemplo monitorado."""
     model.eval()
     params = [p for p in model.parameters() if p.requires_grad]
@@ -92,8 +86,7 @@ def avaliar_monitorados(model, X_mon, y_mon, num_vectors: int = 20, seed: int = 
 
         def loss_fn():
             out = model(xi)
-            l = perda_exemplo(out, yi)
-            return l.mean()
+            return perda_exemplo(out, yi, binaria=eh_binaria, reduction="mean")
 
         with torch.no_grad():
             l_val = loss_fn().item()
@@ -112,7 +105,7 @@ def treinar_cenario(
     batch_size: int = 128,
     lr: float = 0.05,
     k_mon: int = 200,
-    num_vectors: int = 20,
+    num_vectors: int = 16,
     seed: int = 42,
 ):
     torch.manual_seed(seed)
@@ -124,11 +117,13 @@ def treinar_cenario(
     noisy_mon = is_noisy[idx_mon].numpy().astype(int)
 
     if nome_modelo == "logreg":
-        model = RegressaoLogisticaBinaria(784)
+        model = RegressaoLogisticaBinaria(d_in=784)
+        eh_binaria = True
         lr_efetivo = lr
     else:
-        model = MLP(784)
-        lr_efetivo = lr * 0.5
+        model = MLP(d_in=784, d_hid=128, n_classes=2)
+        eh_binaria = False
+        lr_efetivo = lr
 
     optimizer = torch.optim.SGD(model.parameters(), lr=lr_efetivo)
     loader = DataLoader(TensorDataset(X, y), batch_size=batch_size, shuffle=True)
@@ -137,7 +132,10 @@ def treinar_cenario(
     hist_perdas = []
     hist_tracos = []
 
-    p0, tr0 = avaliar_monitorados(model, X_mon, y_mon, num_vectors=num_vectors, seed=seed)
+    p0, tr0 = avaliar_monitorados(
+        model, X_mon, y_mon, eh_binaria=eh_binaria, num_vectors=num_vectors, seed=seed
+    )
+    assert tr0.max() > 0.0, f"Sanity check falhou: traço nulo na época 0 ({nome_modelo})"
     hist_perdas.append(p0)
     hist_tracos.append(tr0)
 
@@ -146,21 +144,21 @@ def treinar_cenario(
         for xb, yb in loader:
             optimizer.zero_grad()
             logits = model(xb)
-            loss = perda_exemplo(logits, yb).mean()
+            loss = perda_exemplo(logits, yb, binaria=eh_binaria, reduction="mean")
             loss.backward()
             optimizer.step()
 
         epocas_avaliadas.append(epoca)
-        pe, tre = avaliar_monitorados(model, X_mon, y_mon, num_vectors=num_vectors, seed=seed + epoca)
+        pe, tre = avaliar_monitorados(
+            model, X_mon, y_mon, eh_binaria=eh_binaria, num_vectors=num_vectors, seed=seed + epoca
+        )
         hist_perdas.append(pe)
         hist_tracos.append(tre)
 
-    # Matrizes (T, K)
     mat_perdas = np.stack(hist_perdas, axis=0)
     mat_tracos = np.stack(hist_tracos, axis=0)
     epocas_arr = np.array(epocas_avaliadas)
 
-    # Métricas da trajetória por exemplo
     idx_pico = np.argmax(mat_tracos, axis=0)
     t_pico = epocas_arr[idx_pico].astype(float)
     auc_curv = np.trapezoid(mat_tracos, x=epocas_arr, axis=0)
@@ -277,7 +275,7 @@ def main():
     fig_dir.mkdir(parents=True, exist_ok=True)
 
     taxas_ruido = [0.0, 0.2, 0.4]
-    modelos = [("logreg", "Regressão Logística Binária"), ("mlp", "MLP (2x128)")]
+    modelos = [("logreg", "Regressão Logística Binária"), ("mlp", "MLP (784→128→2, Tanh)")]
 
     todos_resultados = []
     for cod_modelo, nome_legivel in modelos:
@@ -291,7 +289,7 @@ def main():
                 batch_size=128,
                 lr=0.05,
                 k_mon=200,
-                num_vectors=20,
+                num_vectors=16,
                 seed=42,
             )
             res_modelo.append(res)
