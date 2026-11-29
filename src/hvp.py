@@ -19,3 +19,23 @@ def lambda_max(loss_fn, params, iters=20, v=None):
         n = sum((h**2).sum() for h in Hv).sqrt()
         v = [h / n for h in Hv]
     return lam, v
+
+def grad_norm_and_trace(loss_fn, params, num_vectors=10, generator=None):
+    """Calcula ||∇l_i||_2 e tr(∇²l_i) na mesma passada de grafo."""
+    g = torch.autograd.grad(loss_fn(), params, create_graph=True)
+    gnorm = sum((gi.detach() ** 2).sum() for gi in g).sqrt().item()
+    total = 0.0
+    for k in range(num_vectors):
+        z = [
+            torch.empty_like(p).bernoulli_(0.5, generator=generator).mul_(2.0).sub_(1.0)
+            for p in params
+        ]
+        gz = sum((gi * zi).sum() for gi, zi in zip(g, z))
+        Hz = torch.autograd.grad(gz, params, retain_graph=(k < num_vectors - 1))
+        total += sum((zi * hzi).sum() for zi, hzi in zip(z, Hz)).item()
+    return gnorm, total / num_vectors
+
+def hutchinson_trace(loss_fn, params, num_vectors=10, generator=None):
+    """Estimador de traço de Hutchinson com vetores ±1 (Prop. 10.4)."""
+    _, trace = grad_norm_and_trace(loss_fn, params, num_vectors=num_vectors, generator=generator)
+    return trace
