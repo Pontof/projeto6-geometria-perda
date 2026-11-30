@@ -104,3 +104,17 @@ qualquer execução. As seções abaixo foram acrescentadas depois.
   mas isso não foi testado.
 - Para η = 1 o limite não foi atingido, então a hipótese não pôde ser
   avaliada nesse caso.
+
+## Execução 3 (H10.5, sintético, 5 sementes, 20% de ruído)
+- Configuração: mesma rede e dados da Execução 2; η ∈ {1; 2; 3};
+  λmax(H) e λmax(F) por iteração de potências (20 passos).
+- Resultado: λmax(H) e λmax(F) quase coincidem durante todo o treino.
+  A diferença relativa fica num platô de ≈ 1,5% a 2% por centenas de
+  épocas, enquanto a perda de treino cai de ≈ 1 para ≈ 10⁻³. Plotada
+  contra a perda (e não contra a época), a diferença também é plana.
+  As oscilações com perda alta são transitórias.
+- Status da H10.5: não apoiada nesta configuração. H e F são próximas
+  (~2%), mas a diferença relativa não tende a zero com a perda.
+- Explicações possíveis, não testadas: (i) o G-term e o H-term escalam
+  ambos com o resíduo, mantendo a razão constante; (ii) erro da
+  iteração de potências com 20 passos.
