@@ -105,3 +105,40 @@ def test_softmax_closed_form_and_nullspace():
     assert torch.allclose(trace_cf, trace_ag, atol=1e-10, rtol=1e-10)
     assert torch.allclose(trace_cf, expected_trace, atol=1e-10, rtol=1e-10)
     assert torch.allclose(hess_ag @ ones, torch.zeros_like(logits), atol=1e-10)
+
+
+def test_curvatura_exata_logistica_com_vies():
+    """Confere curvatura_exata_logistica (Prop. 10.5 com viés) contra autograd."""
+    from src.hvp import grad_norm_and_trace
+    from src.models import RegressaoLogisticaBinaria, curvatura_exata_logistica, perda_exemplo
+
+    torch.manual_seed(3)
+    model = RegressaoLogisticaBinaria(d_in=6).double()
+    X = torch.randn(5, 6, dtype=torch.float64)
+    y = torch.tensor([0, 1, 0, 1, 1], dtype=torch.long)
+
+    perdas_ex, gnorms_ex, traces_ex = curvatura_exata_logistica(model, X, y)
+    params = list(model.parameters())
+
+    for i in range(len(X)):
+        xi, yi = X[i : i + 1], y[i : i + 1]
+
+        def loss_fn():
+            return perda_exemplo(model(xi), yi, binaria=True, reduction="mean")
+
+        loss_ag = loss_fn().item()
+        gnorm_ag, _ = grad_norm_and_trace(loss_fn, params, num_vectors=1)
+        H = torch.autograd.functional.hessian(
+            lambda p_flat: perda_exemplo(
+                torch.nn.functional.linear(xi, p_flat[:-1].view(1, -1), p_flat[-1:]).squeeze(-1),
+                yi,
+                binaria=True,
+                reduction="mean",
+            ),
+            torch.cat([p.detach().flatten() for p in params]),
+        )
+        trace_ag = torch.trace(H).item()
+
+        assert abs(perdas_ex[i] - loss_ag) < 1e-10
+        assert abs(gnorms_ex[i] - gnorm_ag) < 1e-10
+        assert abs(traces_ex[i] - trace_ag) < 1e-10
