@@ -14,4 +14,4 @@ Investigar a geometria local da função de perda (gradiente, derivadas direcion
     pip install torch torchvision numpy pandas scikit-learn matplotlib pytest
 
 ## Reprodução (Comando Único)
-    # TODO: inserir comando único que roda os testes e gera as figuras finais
+    pytest -v && python experiments/exp_6a.py

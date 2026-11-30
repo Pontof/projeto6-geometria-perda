@@ -1,0 +1,233 @@
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{geometry}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{caption}
+
+\renewcommand{\abstractname}{Resumo}
+\renewcommand{\figurename}{Figura}
+\renewcommand{\tablename}{Tabela}
+\renewcommand{\refname}{}
+
+\geometry{margin=2.5cm}
+\graphicspath{{../figures/}}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!60!black,
+    citecolor=blue!60!black,
+    urlcolor=blue!60!black
+}
+
+\newtheorem{proposition}{Proposição}
+\newtheorem{hypothesis}{Hipótese}
+
+\title{\textbf{Geometria da Perda por Exemplo: Trajetória da Curvatura e Memorização sob Ruído de Rótulo (Subprojeto 6A)}}
+\author{Projeto 6 --- Cálculo II Aplicado à Geometria da Perda em Aprendizado de Máquina}
+\date{Novembro de 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Este trabalho investiga se a trajetória temporal da curvatura local da função de perda por exemplo, medida pelo traço da matriz Hessiana $\operatorname{tr}(\nabla^2 \ell_i(\theta_t))$, distingue exemplos com rótulo correto de exemplos com rótulo corrompido melhor do que a perda individual avaliada num único instante. Partindo de ferramentas de Cálculo II --- derivadas direcionais de segunda ordem, produto Hessiana-vetor sem materialização da matriz e estimador estocástico de traço de Hutchinson --- deduzimos as expressões fechadas de gradiente e Hessiana para a regressão logística binária e para a entropia cruzada com \textit{softmax}. No plano experimental, treinamos uma regressão logística binária (com verificação exata da curvatura) e um perceptron multicamadas (MLP com ativação $\tanh$, avaliado com $M=10$ vetores de Rademacher) sobre um subconjunto de $10.000$ exemplos do MNIST sob taxas de ruído simétrico $\rho \in \{0\%, 20\%, 40\%\}$, monitorando $K=1.000$ exemplos por $20$ épocas. Os resultados mostram que o pico de curvatura $t_{\text{pico}}$ ocorre significativamente mais tarde para exemplos ruidosos no MLP com $\rho=20\%$ ($p = 1{,}15 \times 10^{-3}$) e na regressão logística com $\rho=40\%$ ($p = 0{,}0112$). Contudo, estatísticas da trajetória ($\text{AUROC}(t_{\text{pico}}) \le 0{,}5557$; $\text{AUROC}(\text{AUC}_{\text{curv}}) \le 0{,}4976$) não superam a perda estática ($\text{AUROC} = 0{,}9731$ no MLP e $0{,}9392$ na logística em $\rho=20\%$). Analisamos esse resultado pela simetria do fator $\sigma(m)\sigma(-m)$ em torno da margem $m=0$ e pela presença de curvatura negativa na decomposição de Gauss-Newton do MLP.
+
+\medskip
+\noindent\textbf{Palavras-chave:} Geometria da perda; matriz Hessiana; estimador de Hutchinson; ruído de rótulo; memorização.
+\end{abstract}
+
+\section{Introdução}
+
+A dinâmica de treinamento de classificadores por gradiente descendente estocástico (SGD) envolve não apenas a redução da perda empírica média, mas também a forma como cada exemplo individual atravessa a paisagem da função de perda ao longo das épocas. Em conjuntos de dados reais, rótulos corrompidos ou ruidosos introduzem exemplos que contradizem a estrutura dominante dos dados; compreender como a geometria local da perda por exemplo evolui durante o ajuste permite diagnosticar o fenômeno de memorização.
+
+Na literatura de aprendizado de máquina, sabe-se que redes neurais superparametrizadas são capazes de memorizar rótulos aleatórios, mas tendem a ajustar primeiro padrões limpos e apenas posteriormente memorizar exemplos ruidosos \cite{zhang2017understanding,arpit2017closer}. Métodos baseados em perda pequena (\textit{small-loss trick}) utilizam o valor instantâneo da perda $\ell_i(\theta_t)$ para filtrar amostras suspeitas \cite{han2018coteaching}. Paralelamente, o estudo do espectro e do traço da matriz Hessiana por meio de produtos Hessiana-vetor eficientes \cite{pearlmutter1994fast} e estimadores de traço \cite{hutchinson1989stochastic} tornou possível sondar a curvatura local de modelos de alta dimensão sem formar explicitamente matrizes $d \times d$.
+
+Entretanto, uma fotografia da perda ou da curvatura em um único instante pode falhar em distinguir exemplos difíceis de exemplos ruidosos. Em particular, na regressão logística, um exemplo ruidoso ainda não ajustado (margem fortemente negativa) apresenta gradiente elevado e curvatura pequena; ao ser memorizado, atravessa a fronteira de decisão ($m = 0$), onde a curvatura atinge seu máximo, e retorna a uma região de curvatura pequena quando $m \gg 0$. Essa observação motiva a pergunta orientadora deste subprojeto: \textit{a trajetória temporal da curvatura da perda de cada exemplo distingue exemplos com rótulo correto de exemplos com rótulo corrompido melhor do que a perda isolada?}
+
+O \textbf{objetivo geral} deste trabalho é caracterizar a geometria local da perda por exemplo ao longo do treinamento e avaliá-la como diagnóstico de memorização de rótulos ruidosos. Os \textbf{objetivos específicos} são: (1) deduzir gradiente e Hessiana da perda por exemplo na regressão logística e na \textit{softmax}; (2) explicar, a partir dessas fórmulas, como a curvatura depende da margem; (3) medir, ao longo do treino, perda, norma do gradiente e traço da Hessiana por exemplo; (4) comparar a capacidade de separar exemplos limpos e ruidosos com a de uma referência simples (perda estática); e (5) quantificar como essa separação muda com a taxa de ruído.
+
+A partir da análise de margem, formulamos três hipóteses pré-registradas:
+\begin{hypothesis}
+O instante do pico de curvatura ($t_{\text{pico}}$) ocorre mais tarde para exemplos ruidosos do que para exemplos limpos.
+\end{hypothesis}
+\begin{hypothesis}
+Uma estatística da trajetória de curvatura ($t_{\text{pico}}$ ou a área sob a curva $\mathrm{AUC}_{\text{curv}}$) separa exemplos limpos e ruidosos com $\mathrm{AUROC}$ maior do que a perda num único instante.
+\end{hypothesis}
+\begin{hypothesis}
+A vantagem descrita na Hipótese 2 diminui quando a taxa de ruído cresce.
+\end{hypothesis}
+
+\section{Metodologia}
+
+\subsection{Fundamentação Matemática (Núcleo Comum e Subprojeto 6A)}
+
+Sejam $L(\theta)$ uma função de perda de classe $C^2$, $g = \nabla L(\theta)$ seu gradiente e $H = \nabla^2 L(\theta)$ sua matriz Hessiana.
+
+\begin{proposition}[Produto Hessiana-vetor sem formar $H$]
+Para todo vetor $v \in \mathbb{R}^d$, vale $Hv = \left.\frac{d}{dt}\nabla L(\theta + tv)\right|_{t=0}$. Logo, $Hv$ pode ser obtido aplicando diferenciação automática ao produto escalar $\nabla L(\theta)\cdot v$, com custo computacional da mesma ordem de uma avaliação de gradiente \cite{pearlmutter1994fast}. A aproximação central $[\nabla L(\theta + hv) - \nabla L(\theta - hv)]/(2h)$ possui erro de truncamento $O(h^2)$.
+\end{proposition}
+
+\begin{proposition}[Segunda derivada direcional]
+A segunda derivada direcional de $L$ na direção $v$ é $D_v^2 L(\theta) = v^\top H v$, fornecendo a aproximação de Taylor de segunda ordem $L(\theta + tv) = L(\theta) + t\, g\cdot v + \frac{t^2}{2} v^\top H v + o(t^2)$.
+\end{proposition}
+
+\begin{proposition}[Estimador de traço de Hutchinson]
+Se $z \in \{-1, +1\}^d$ tem entradas independentes e equiprováveis (distribuição de Rademacher), então $\mathbb{E}[z^\top H z] = \operatorname{tr}(H)$ e $\operatorname{Var}[z^\top H z] = 2\sum_{i\neq j} H_{ij}^2$ \cite{hutchinson1989stochastic}.
+\end{proposition}
+
+Para os modelos de classificação estudados, as expressões fechadas por exemplo são dadas pelas duas proposições a seguir.
+
+\begin{proposition}[Regressão logística binária]
+Com rótulo $y \in \{-1, +1\}$, perda $\ell(\theta) = \ln(1 + e^{-m})$ e margem $m = y x^\top \theta$:
+\begin{equation}
+\nabla \ell(\theta) = -\sigma(-m)\, y x, \qquad \nabla^2 \ell(\theta) = \sigma(m)\sigma(-m)\, x x^\top, \qquad \operatorname{tr}\nabla^2 \ell(\theta) = \sigma(m)\sigma(-m)\|x\|_2^2,
+\end{equation}
+onde $\sigma(t) = (1 + e^{-t})^{-1}$. A Hessiana tem posto $1$ e a curvatura $\phi(m) = \sigma(m)\sigma(-m)$ é máxima em $m = 0$ ($\phi(0) = 1/4$), decaindo exponencialmente quando $|m| \to \infty$. Para camada linear com viés ($\tilde{x} = [x, 1]$), substitui-se $\|x\|_2^2$ por $\|x\|_2^2 + 1$.
+\end{proposition}
+
+\begin{proposition}[Entropia cruzada com \textit{softmax}]
+Em função dos \textit{logits} $z$ e do vetor de probabilidades $p = \operatorname{softmax}(z)$, valem $\nabla_z \ell = p - e_y$ e $\nabla_z^2 \ell = \operatorname{diag}(p) - p p^\top$. Essa matriz é semidefinida positiva, possui traço $1 - \|p\|_2^2$ e seu núcleo contém o vetor $(1,\dots,1)^\top$.
+\end{proposition}
+
+No caso de redes neurais multicamadas com perda $\ell(\theta) = \phi(z(\theta))$, a regra da cadeia fornece a decomposição de Gauss-Newton:
+\begin{equation}
+\nabla^2 \ell(\theta) = J^\top \nabla_z^2 \phi\, J + \sum_k \frac{\partial \phi}{\partial z_k} \nabla^2 z_k, \qquad J = \frac{\partial z}{\partial \theta}.
+\end{equation}
+Enquanto o primeiro termo é semidefinido positivo, o segundo depende das segundas derivadas dos \textit{logits} e pode tornar a Hessiana indefinida.
+
+\subsection{Implementação, Verificação e Reprodutibilidade}
+
+O núcleo matemático foi implementado em PyTorch no módulo \texttt{src/hvp.py}, destacando-se a função \texttt{grad\_norm\_and\_trace}, que calcula simultaneamente $\|\nabla \ell_i\|_2$ e o estimador de Hutchinson $\frac{1}{M}\sum_{k=1}^M z_k^\top (\nabla^2 \ell_i z_k)$ reutilizando o mesmo grafo computacional de primeira ordem. No módulo \texttt{src/models.py}, implementou-se \texttt{curvatura\_exata\_logistica} para avaliar de forma vetorizada e exata a perda, a norma do gradiente e o traço da Hessiana na regressão logística binária (incluindo o viés).
+
+A correção numérica foi validada por uma suíte automatizada de $10$ testes unitários (\texttt{pytest -v}), confrontando as fórmulas fechadas das Proposições 4 e 5, o produto Hessiana-vetor (Prop. 1), a derivada direcional de segunda ordem (Prop. 2), a iteração de potências com deslocamento (Prop. 3) e a variância do estimador de Hutchinson (Prop. 3) contra matrizes Hessianas exatas obtidas por diferenciação automática e diferenças finitas centrais.
+
+\subsection{Delineamento Experimental}
+
+Os experimentos foram executados pelo script \texttt{experiments/exp\_6a.py} (semente fixa \texttt{seed=42}) sobre um subconjunto de $N = 10.000$ exemplos de treino do MNIST \cite{lecun1998gradient}, convertidos em classificação binária (dígitos pares $= 0$, ímpares $= 1$) e padronizados ($\mu = 0{,}1307$, $\sigma = 0{,}3081$). Injetou-se ruído simétrico invertendo uniformemente os rótulos de $\rho \in \{0\%, 20\%, 40\%\}$ dos exemplos.
+
+Foram avaliados dois modelos treinados por $20$ épocas com SGD em minilotes de tamanho $128$:
+\begin{itemize}
+    \item \textbf{Regressão Logística Binária} ($784 \to 1$, $785$ parâmetros): taxa de aprendizado $\eta = 0{,}01$, escolhida para respeitar a condição de estabilidade $\eta < 2/L$ diante da escala das entradas padronizadas ($\mathbb{E}[\|x\|_2^2] \approx 785{,}49$, implicando traço máximo em $m=0$ próximo de $196{,}62$). A avaliação foi feita de modo exato via \texttt{curvatura\_exata\_logistica}, confrontada na época $0$ com o estimador de Hutchinson ($M=10$).
+    \item \textbf{MLP com uma camada oculta} ($784 \to 128 \to 2$, ativação $\tanh$, $100.738$ parâmetros): taxa de aprendizado $\eta = 0{,}05$, avaliada com $M = 10$ vetores de Hutchinson de Rademacher por exemplo.
+\end{itemize}
+
+Em todas as configurações, monitorou-se uma amostra fixa de $K = 1.000$ exemplos (balanceada 50/50 entre limpos e ruidosos quando $\rho > 0$) nas épocas $t \in \{0, 1, \dots, 20\}$, registrando $\ell_i(\theta_t)$, $\|\nabla \ell_i(\theta_t)\|_2$, $\widehat{\operatorname{tr}}(\nabla^2 \ell_i(\theta_t))$ e os tempos de treino e avaliação. Para cada exemplo $i$, definiram-se:
+\begin{equation}
+t_{\text{pico}, i} = \arg\max_{t \in \{0,\dots,20\}} \widehat{\operatorname{tr}}(\nabla^2 \ell_i(\theta_t)), \qquad \mathrm{AUC}_{\text{curv}, i} = \int_{0}^{20} \widehat{\operatorname{tr}}(\nabla^2 \ell_i(\theta_t))\, dt
+\end{equation}
+(calculada pela regra do trapézio). A Hipótese 1 foi testada pelo teste unilateral de Mann-Whitney $U$ ($H_1: t_{\text{pico, ruidoso}} > t_{\text{pico, limpo}}$), e as Hipóteses 2 e 3 pela métrica $\mathrm{AUROC}$ de separação entre limpos e ruidosos. Todo o conjunto de testes e experimentos é reproduzível pelo comando único \texttt{pytest -v \&\& python experiments/exp\_6a.py}.
+
+\section{Resultados}
+
+A Tabela~\ref{tab:resultados_6a} apresenta os resultados quantitativos consolidados para os quatro cenários com ruído ($\rho \in \{20\%, 40\%\}$), e a Tabela~\ref{tab:custo_6a} resume o custo computacional medido em CPU (\texttt{torch.set\_num\_threads(1)}). Na época $0$ da regressão logística, o erro relativo médio do estimador de Hutchinson com $M=10$ vetores em relação ao traço exato foi de $0{,}3355$ ($\rho=0\%$), $0{,}2996$ ($\rho=20\%$) e $0{,}4072$ ($\rho=40\%$).
+
+\begin{table}[H]
+\centering
+\caption{Métricas de separação entre exemplos limpos e ruidosos ($K=1.000$ exemplos monitorados, $20$ épocas).}
+\label{tab:resultados_6a}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccccccccc@{}}
+\toprule
+Modelo & $\rho$ & $\bar{t}_{\text{pico}}$ Limpo (Med.) & $\bar{t}_{\text{pico}}$ Ruid. (Med.) & $p$-valor MW & $\mathrm{AUROC}(t_{\text{pico}})$ & $\mathrm{AUROC}(\mathrm{AUC}_{\text{curv}})$ & $\mathrm{AUROC}(\|\nabla\ell\|_{\text{fim}})$ & Melhor $\mathrm{AUROC}(\ell_{t^*})$ & $\Delta\mathrm{AUROC}$ \\
+\midrule
+LogReg & 20\% & $4{,}49$ ($1{,}0$) & $4{,}75$ ($1{,}0$) & $0{,}3731$ & $0{,}5059$ & $0{,}4858$ & $0{,}8994$ & $0{,}9392$ ($t=10$) & $-0{,}4333$ \\
+LogReg & 40\% & $8{,}15$ ($7{,}0$) & $8{,}99$ ($8{,}0$) & $0{,}0112$ & $0{,}5417$ & $0{,}4976$ & $0{,}7165$ & $0{,}7662$ ($t=20$) & $-0{,}2245$ \\
+MLP & 20\% & $10{,}24$ ($11{,}0$) & $11{,}71$ ($16{,}0$) & $0{,}0011$ & $0{,}5557$ & $0{,}1812$ & $0{,}9085$ & $0{,}9731$ ($t=10$) & $-0{,}4174$ \\
+MLP & 40\% & $11{,}79$ ($14{,}0$) & $11{,}70$ ($14{,}0$) & $0{,}4695$ & $0{,}5014$ & $0{,}1931$ & $0{,}8261$ & $0{,}8337$ ($t=20$) & $-0{,}3323$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Custo computacional por cenário ($N=10.000$ treino; $K=1.000$ monitorados em $21$ avaliações).}
+\label{tab:custo_6a}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Modelo & $\rho$ & Método & Treino (s) & Avaliação (s) & Custo/ex. (ms) \\
+\midrule
+LogReg & 0\% / 20\% / 40\% & Exato (Prop. 4) & $3{,}05$--$4{,}36$ & $0{,}037$--$0{,}046$ & $0{,}0018$--$0{,}0022$ \\
+MLP & 0\% / 20\% / 40\% & Hutchinson ($M=10$) & $5{,}79$--$6{,}67$ & $803{,}15$--$909{,}89$ & $38{,}25$--$43{,}33$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+As Figuras~\ref{fig:traj_logreg} e~\ref{fig:traj_mlp} exibem a evolução temporal média do traço da Hessiana e da norma do gradiente para exemplos limpos e ruidosos, enquanto a Figura~\ref{fig:auroc} compara os valores de $\mathrm{AUROC}$ obtidos por cada estatística.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{a2_trajetorias_logreg.png}
+    \caption{Trajetória exata do traço $\operatorname{tr}(\nabla^2 \ell_i)$ (linha superior) e da norma do gradiente $\|\nabla\ell_i\|_2$ (linha inferior) na Regressão Logística Binária.}
+    \label{fig:traj_logreg}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{a2_trajetorias_mlp.png}
+    \caption{Trajetória estimada do traço $\widehat{\operatorname{tr}}(\nabla^2 \ell_i)$ ($M=10$ vetores de Hutchinson, linha superior) e da norma do gradiente $\|\nabla\ell_i\|_2$ (linha inferior) no MLP.}
+    \label{fig:traj_mlp}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.88\textwidth]{a2_auroc_6a.png}
+    \caption{Comparativo de $\mathrm{AUROC}$ entre estatísticas da trajetória de curvatura ($t_{\text{pico}}$ e $\mathrm{AUC}_{\text{curv}}$) e a melhor perda estática $\ell_i(\theta_{t^*})$.}
+    \label{fig:auroc}
+\end{figure}
+
+\section{Discussão}
+
+Os resultados empíricos permitem confrontar diretamente as três hipóteses formuladas e responder à pergunta orientadora.
+
+\textbf{Avaliação da Hipótese 1 (atraso no pico de curvatura).} A hipótese foi corroborada com significância estatística no MLP sob $\rho = 20\%$ ($p = 0{,}0011$, mediana $16{,}0$ vs. $11{,}0$) e na regressão logística sob $\rho = 40\%$ ($p = 0{,}0112$, média $8{,}99$ vs. $8{,}15$). Contudo, falhou na regressão logística com $\rho = 20\%$ ($p = 0{,}3731$) e no MLP com $\rho = 40\%$ ($p = 0{,}4695$). Na regressão logística, o modelo linear ($785$ parâmetros) não possui capacidade para memorizar rótulos invertidos em $10.000$ amostras: os exemplos ruidosos permanecem com margem negativa sem atravessar $m=0$, fazendo com que o pico de muitos exemplos ocorra ainda na inicialização ($t=0$ ou $t=1$, mediana $1{,}0$ em $\rho=20\%$). No MLP sob $\rho=40\%$, a alta contaminação degrada a razão sinal-ruído e atrasa igualmente os exemplos limpos (mediana $14{,}0$ em ambos os grupos).
+
+\textbf{Avaliação das Hipóteses 2 e 3 (superioridade da trajetória e efeito da taxa de ruído).} A Hipótese 2 foi refutada em todos os cenários: a perda estática $\ell_i(\theta_{t^*})$ e até mesmo a norma do gradiente final $\|\nabla\ell_i(\theta_{20})\|_2$ superaram amplamente $t_{\text{pico}}$ e $\mathrm{AUC}_{\text{curv}}$ ($\Delta\mathrm{AUROC} < 0$ em todas as configurações). Como consequência, a Hipótese 3 perdeu o pressuposto de vantagem inicial positiva a ser degradada.
+
+Dois mecanismos matemáticos explicam esse comportamento:
+\begin{enumerate}
+    \item \textbf{Simetria de $\phi(m)$ vs. monotonicidade de $\ell_i$:} pela Proposição 4, $\operatorname{tr}\nabla^2\ell_i \propto \sigma(m)\sigma(-m)$ é simétrico em torno de $m=0$ e decai para zero tanto para $m \to +\infty$ quanto para $m \to -\infty$. Exemplos ruidosos passam grande parte do treino com margem fortemente negativa ($m \ll 0$), acumulando menor curvatura que exemplos limpos próximos à fronteira, enquanto a perda $\ell_i = \ln(1+e^{-m})$ é estritamente decrescente em $m$ e atribui escores altos de forma direta aos ruidosos.
+    \item \textbf{Curvatura negativa no MLP:} pela decomposição de Gauss-Newton (Equação 2), o termo $\sum_k (\partial \phi / \partial z_k)\nabla^2 z_k$ torna a Hessiana indefinida. Na Figura~\ref{fig:traj_mlp}, exemplos ruidosos apresentam traço médio fortemente negativo nas primeiras épocas antes de serem memorizados, o que reduz a integral com sinal $\mathrm{AUC}_{\text{curv}}$ e produz $\mathrm{AUROC}(\mathrm{AUC}_{\text{curv}}) = 0{,}1812$ ($\rho=20\%$) e $0{,}1931$ ($\rho=40\%$), indicando forte correlação inversa com o ruído.
+\end{enumerate}
+
+\textbf{Custo computacional e limitações.} Enquanto a fórmula exata na regressão logística consome $0{,}002\text{ ms}$ por exemplo, a estimação por Hutchinson com $M=10$ vetores em $1.000$ exemplos no MLP consome $\approx 38$--$43\text{ ms}$ por exemplo ($\approx 803$--$910\text{ s}$ por cenário, mais de $120\times$ o tempo de treino). Como limitações do estudo, destacam-se o uso de uma única semente no treino completo (embora com $K=1.000$ amostras monitoradas) e a avaliação baseada exclusivamente no sinal bruto do traço; trabalhos futuros podem investigar o uso de estatísticas baseadas na parte negativa do traço ou no valor absoluto $|\operatorname{tr}(\nabla^2\ell_i)|$ como sinal auxiliar para detectar exemplos sob forte força restauradora do gradiente.
+
+\section{Conclusões}
+
+Caracterizamos analítica e empiricamente a geometria local da perda por exemplo durante o treinamento sob ruído de rótulo. Respondendo à pergunta orientadora, embora o atraso no pico de curvatura $t_{\text{pico}}$ revele estatisticamente a dinâmica de memorização no MLP com $20\%$ de ruído ($p = 0{,}0011$), a trajetória do traço da Hessiana não distingue exemplos limpos de ruidosos melhor do que a perda individual isolada (que atinge $\mathrm{AUROC} = 0{,}9731$ no MLP e $0{,}9392$ na regressão logística), além de incorrer em custo computacional duas ordens de grandeza superior ao treino no modelo não linear. A principal contribuição do estudo reside na explicação analítica dessa limitação --- decorrente da simetria da curvatura logística em torno da margem nula e da indefinição da Hessiana no MLP --- aliada a um pacote aberto, testado e reprodutível para diagnóstico geométrico por exemplo.
+
+\section{Bibliografia}
+
+\begin{thebibliography}{9}
+
+\bibitem{arpit2017closer}
+ARPIT, D. et al. A closer look at memorization in deep networks. In: \textit{International Conference on Machine Learning (ICML)}, 2017. p. 233--242.
+
+\bibitem{han2018coteaching}
+HAN, B. et al. Co-teaching: robust training of deep neural networks with extremely noisy labels. In: \textit{Advances in Neural Information Processing Systems (NeurIPS)}, v. 31, 2018.
+
+\bibitem{hutchinson1989stochastic}
+HUTCHINSON, M. F. A stochastic estimator of the trace of the influence matrix for Laplacian smoothing splines. \textit{Communications in Statistics - Simulation and Computation}, v. 18, n. 3, p. 1059--1076, 1989.
+
+\bibitem{lecun1998gradient}
+LECUN, Y. et al. Gradient-based learning applied to document recognition. \textit{Proceedings of the IEEE}, v. 86, n. 11, p. 2278--2324, 1998.
+
+\bibitem{pearlmutter1994fast}
+PEARLMUTTER, B. A. Fast exact multiplication by the Hessian. \textit{Neural Computation}, v. 6, n. 1, p. 147--160, 1994.
+
+\bibitem{zhang2017understanding}
+ZHANG, C. et al. Understanding deep learning requires rethinking generalization. In: \textit{International Conference on Learning Representations (ICLR)}, 2017.
+
+\end{thebibliography}
+
+\end{document}
