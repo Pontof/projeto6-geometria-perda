@@ -1,5 +1,8 @@
+import argparse
 import json
 import sys
+import time
+from concurrent.futures import ProcessPoolExecutor
 from math import erfc, sqrt
 from pathlib import Path
 
@@ -12,10 +15,15 @@ import numpy as np
 import torch
 from sklearn.metrics import roc_auc_score
 from torch.utils.data import DataLoader, TensorDataset
-from torchvision import datasets, transforms
+from torchvision import datasets
 
 from src.hvp import grad_norm_and_trace
-from src.models import MLP, RegressaoLogisticaBinaria, perda_exemplo
+from src.models import (
+    MLP,
+    RegressaoLogisticaBinaria,
+    curvatura_exata_logistica,
+    perda_exemplo,
+)
 
 
 def carregar_mnist_binario(n_train: int = 10000, noise_rate: float = 0.0, seed: int = 42):
@@ -41,8 +49,8 @@ def carregar_mnist_binario(n_train: int = 10000, noise_rate: float = 0.0, seed: 
     return X, y_observado, is_noisy
 
 
-def selecionar_monitorados(is_noisy: torch.Tensor, k_total: int = 200, seed: int = 42):
-    """Seleciona K exemplos balanceados entre limpos e ruidosos para monitorar a Hessiana."""
+def selecionar_monitorados(is_noisy: torch.Tensor, k_total: int = 1000, seed: int = 42):
+    """Seleciona uma amostra fixa de K exemplos (balanceada quando há ruído)."""
     gen = torch.Generator().manual_seed(seed)
     idx_ruidosos = torch.where(is_noisy)[0]
     idx_limpos = torch.where(~is_noisy)[0]
@@ -72,13 +80,24 @@ def mann_whitney_u_unilateral(amostra_maior: np.ndarray, amostra_menor: np.ndarr
     return float(0.5 * erfc(z / sqrt(2.0)))
 
 
-def avaliar_monitorados(model, X_mon, y_mon, eh_binaria: bool, num_vectors: int = 16, seed: int = 0):
-    """Mede perda individual e traço de Hutchinson por exemplo monitorado."""
+def avaliar_monitorados(
+    model,
+    X_mon: torch.Tensor,
+    y_mon: torch.Tensor,
+    eh_binaria: bool,
+    num_vectors: int = 10,
+    seed: int = 0,
+):
+    """Mede perda, ||∇ℓ_i||_2 e traço da Hessiana por exemplo (exato na LogReg; Hutchinson no MLP)."""
     model.eval()
+    if isinstance(model, RegressaoLogisticaBinaria):
+        return curvatura_exata_logistica(model, X_mon, y_mon)
+
     params = [p for p in model.parameters() if p.requires_grad]
     gen = torch.Generator().manual_seed(seed)
 
     perdas = []
+    gnorms = []
     tracos = []
     for i in range(len(X_mon)):
         xi = X_mon[i : i + 1]
@@ -91,23 +110,62 @@ def avaliar_monitorados(model, X_mon, y_mon, eh_binaria: bool, num_vectors: int 
         with torch.no_grad():
             l_val = loss_fn().item()
 
-        _, tr_val = grad_norm_and_trace(loss_fn, params, num_vectors=num_vectors, generator=gen)
+        gn_val, tr_val = grad_norm_and_trace(
+            loss_fn, params, num_vectors=num_vectors, generator=gen
+        )
         perdas.append(l_val)
+        gnorms.append(gn_val)
         tracos.append(tr_val)
 
-    return np.array(perdas), np.array(tracos)
+    return np.array(perdas), np.array(gnorms), np.array(tracos)
+
+
+def verificar_hutchinson_na_logistica(
+    model: RegressaoLogisticaBinaria,
+    X_sub: torch.Tensor,
+    y_sub: torch.Tensor,
+    num_vectors: int = 10,
+    seed: int = 0,
+) -> float:
+    """Compara o traço de Hutchinson com o traço exato (Prop. 10.5) e retorna o erro relativo médio."""
+    _, _, tr_exato = curvatura_exata_logistica(model, X_sub, y_sub)
+    params = [p for p in model.parameters() if p.requires_grad]
+    gen = torch.Generator().manual_seed(seed)
+    tr_hutch = []
+    for i in range(len(X_sub)):
+        xi = X_sub[i : i + 1]
+        yi = y_sub[i : i + 1]
+
+        def loss_fn():
+            return perda_exemplo(model(xi), yi, binaria=True, reduction="mean")
+
+        _, tr_val = grad_norm_and_trace(
+            loss_fn, params, num_vectors=num_vectors, generator=gen
+        )
+        tr_hutch.append(tr_val)
+    tr_hutch = np.array(tr_hutch)
+    denom = np.maximum(np.abs(tr_exato), 1e-8)
+    return float(np.mean(np.abs(tr_hutch - tr_exato) / denom))
+
+
+def _resumo_serie(mat: np.ndarray, mask: np.ndarray):
+    if not np.any(mask):
+        return [], []
+    sub = mat[:, mask]
+    return sub.mean(axis=1).tolist(), sub.std(axis=1).tolist()
 
 
 def treinar_cenario(
     nome_modelo: str,
     noise_rate: float,
-    epochs: int = 25,
+    epochs: int = 20,
     batch_size: int = 128,
-    lr: float = 0.05,
-    k_mon: int = 200,
-    num_vectors: int = 16,
+    lr: float | None = None,
+    k_mon: int = 1000,
+    num_vectors: int = 10,
     seed: int = 42,
 ):
+    torch.set_num_threads(1)
     torch.manual_seed(seed)
     X, y, is_noisy = carregar_mnist_binario(n_train=10000, noise_rate=noise_rate, seed=seed)
     idx_mon = selecionar_monitorados(is_noisy, k_total=k_mon, seed=seed)
@@ -119,27 +177,41 @@ def treinar_cenario(
     if nome_modelo == "logreg":
         model = RegressaoLogisticaBinaria(d_in=784)
         eh_binaria = True
-        lr_efetivo = lr
+        # No MNIST padronizado, E[||x||^2] ~ 785 -> tr_max ~ 196; η=0.01 respeita η < 2/L.
+        lr_efetivo = 0.01 if lr is None else lr
     else:
         model = MLP(d_in=784, d_hid=128, n_classes=2)
         eh_binaria = False
-        lr_efetivo = lr
+        lr_efetivo = 0.05 if lr is None else lr
 
     optimizer = torch.optim.SGD(model.parameters(), lr=lr_efetivo)
     loader = DataLoader(TensorDataset(X, y), batch_size=batch_size, shuffle=True)
 
     epocas_avaliadas = [0]
     hist_perdas = []
+    hist_gnorms = []
     hist_tracos = []
 
-    p0, tr0 = avaliar_monitorados(
+    tempo_treino_s = 0.0
+    t_eval_0 = time.perf_counter()
+    p0, gn0, tr0 = avaliar_monitorados(
         model, X_mon, y_mon, eh_binaria=eh_binaria, num_vectors=num_vectors, seed=seed
     )
+    tempo_eval_s = time.perf_counter() - t_eval_0
     assert tr0.max() > 0.0, f"Sanity check falhou: traço nulo na época 0 ({nome_modelo})"
+
+    erro_rel_hutch_ep0 = None
+    if isinstance(model, RegressaoLogisticaBinaria):
+        erro_rel_hutch_ep0 = verificar_hutchinson_na_logistica(
+            model, X_mon[:50], y_mon[:50], num_vectors=num_vectors, seed=seed
+        )
+
     hist_perdas.append(p0)
+    hist_gnorms.append(gn0)
     hist_tracos.append(tr0)
 
     for epoca in range(1, epochs + 1):
+        t_tr_0 = time.perf_counter()
         model.train()
         for xb, yb in loader:
             optimizer.zero_grad()
@@ -147,15 +219,25 @@ def treinar_cenario(
             loss = perda_exemplo(logits, yb, binaria=eh_binaria, reduction="mean")
             loss.backward()
             optimizer.step()
+        tempo_treino_s += time.perf_counter() - t_tr_0
 
         epocas_avaliadas.append(epoca)
-        pe, tre = avaliar_monitorados(
-            model, X_mon, y_mon, eh_binaria=eh_binaria, num_vectors=num_vectors, seed=seed + epoca
+        t_ev_0 = time.perf_counter()
+        pe, gne, tre = avaliar_monitorados(
+            model,
+            X_mon,
+            y_mon,
+            eh_binaria=eh_binaria,
+            num_vectors=num_vectors,
+            seed=seed + epoca,
         )
+        tempo_eval_s += time.perf_counter() - t_ev_0
         hist_perdas.append(pe)
+        hist_gnorms.append(gne)
         hist_tracos.append(tre)
 
     mat_perdas = np.stack(hist_perdas, axis=0)
+    mat_gnorms = np.stack(hist_gnorms, axis=0)
     mat_tracos = np.stack(hist_tracos, axis=0)
     epocas_arr = np.array(epocas_avaliadas)
 
@@ -163,24 +245,48 @@ def treinar_cenario(
     t_pico = epocas_arr[idx_pico].astype(float)
     auc_curv = np.trapezoid(mat_tracos, x=epocas_arr, axis=0)
 
+    mask_limpo = noisy_mon == 0
+    mask_ruido = noisy_mon == 1
+
+    tr_m_limpo, tr_s_limpo = _resumo_serie(mat_tracos, mask_limpo)
+    tr_m_ruido, tr_s_ruido = _resumo_serie(mat_tracos, mask_ruido)
+    gn_m_limpo, gn_s_limpo = _resumo_serie(mat_gnorms, mask_limpo)
+    gn_m_ruido, gn_s_ruido = _resumo_serie(mat_gnorms, mask_ruido)
+    pe_m_limpo, pe_s_limpo = _resumo_serie(mat_perdas, mask_limpo)
+    pe_m_ruido, pe_s_ruido = _resumo_serie(mat_perdas, mask_ruido)
+
+    n_evals = len(epocas_avaliadas) * len(X_mon)
     resumo = {
         "modelo": nome_modelo,
         "noise_rate": noise_rate,
+        "lr": lr_efetivo,
+        "k_mon": len(X_mon),
+        "num_vectors": num_vectors,
         "epocas": epocas_arr.tolist(),
         "noisy_mon": noisy_mon.tolist(),
-        "traco_medio_limpo": mat_tracos[:, noisy_mon == 0].mean(axis=1).tolist(),
-        "traco_std_limpo": mat_tracos[:, noisy_mon == 0].std(axis=1).tolist(),
-        "traco_medio_ruidoso": (
-            mat_tracos[:, noisy_mon == 1].mean(axis=1).tolist() if np.any(noisy_mon == 1) else []
-        ),
-        "traco_std_ruidoso": (
-            mat_tracos[:, noisy_mon == 1].std(axis=1).tolist() if np.any(noisy_mon == 1) else []
-        ),
+        "traco_medio_limpo": tr_m_limpo,
+        "traco_std_limpo": tr_s_limpo,
+        "traco_medio_ruidoso": tr_m_ruido,
+        "traco_std_ruidoso": tr_s_ruido,
+        "gnorm_medio_limpo": gn_m_limpo,
+        "gnorm_std_limpo": gn_s_limpo,
+        "gnorm_medio_ruidoso": gn_m_ruido,
+        "gnorm_std_ruidoso": gn_s_ruido,
+        "perda_media_limpo": pe_m_limpo,
+        "perda_std_limpo": pe_s_limpo,
+        "perda_media_ruidoso": pe_m_ruido,
+        "perda_std_ruidoso": pe_s_ruido,
+        "tempo_treino_s": round(tempo_treino_s, 3),
+        "tempo_eval_s": round(tempo_eval_s, 3),
+        "tempo_total_s": round(tempo_treino_s + tempo_eval_s, 3),
+        "ms_por_exemplo_eval": round(1000.0 * tempo_eval_s / n_evals, 4),
     }
+    if erro_rel_hutch_ep0 is not None:
+        resumo["erro_rel_hutchinson_ep0"] = round(erro_rel_hutch_ep0, 4)
 
-    if np.any(noisy_mon == 1):
-        t_limpo = t_pico[noisy_mon == 0]
-        t_ruido = t_pico[noisy_mon == 1]
+    if np.any(mask_ruido):
+        t_limpo = t_pico[mask_limpo]
+        t_ruido = t_pico[mask_ruido]
         p_mw = mann_whitney_u_unilateral(t_ruido, t_limpo)
 
         auroc_tpico = float(roc_auc_score(noisy_mon, t_pico))
@@ -190,6 +296,8 @@ def treinar_cenario(
         auroc_perda_inicio = float(roc_auc_score(noisy_mon, mat_perdas[ep_inicio]))
         auroc_perda_meio = float(roc_auc_score(noisy_mon, mat_perdas[ep_meio]))
         auroc_perda_fim = float(roc_auc_score(noisy_mon, mat_perdas[ep_fim]))
+        auroc_gnorm_fim = float(roc_auc_score(noisy_mon, mat_gnorms[ep_fim]))
+
         melhor_perda = max(auroc_perda_inicio, auroc_perda_meio, auroc_perda_fim)
         melhor_traj = max(auroc_tpico, auroc_auc_curv)
 
@@ -204,6 +312,7 @@ def treinar_cenario(
             "auroc_perda_inicio": auroc_perda_inicio,
             "auroc_perda_meio": auroc_perda_meio,
             "auroc_perda_fim": auroc_perda_fim,
+            "auroc_gnorm_fim": auroc_gnorm_fim,
             "delta_auroc": float(melhor_traj - melhor_perda),
         })
 
@@ -211,28 +320,42 @@ def treinar_cenario(
 
 
 def plotar_trajetorias(resultados_modelo: list, titulo_modelo: str, caminho_saida: Path):
-    fig, axes = plt.subplots(1, 3, figsize=(15, 4.3), sharey=True)
-    for ax, res in zip(axes, resultados_modelo):
+    fig, axes = plt.subplots(2, 3, figsize=(15, 7.8), sharex=True)
+    for col, res in enumerate(resultados_modelo):
         epocas = np.array(res["epocas"])
+
+        # Linha superior: Traço da Hessiana
+        ax_tr = axes[0, col]
         m_limpo = np.array(res["traco_medio_limpo"])
         s_limpo = np.array(res["traco_std_limpo"])
-
-        ax.plot(epocas, m_limpo, label="Limpos (média)", color="#1f77b4", linewidth=2)
-        ax.fill_between(epocas, m_limpo - 0.5 * s_limpo, m_limpo + 0.5 * s_limpo, color="#1f77b4", alpha=0.18)
-
+        ax_tr.plot(epocas, m_limpo, label="Limpos (média)", color="#1f77b4", linewidth=2)
+        ax_tr.fill_between(epocas, m_limpo - 0.5 * s_limpo, m_limpo + 0.5 * s_limpo, color="#1f77b4", alpha=0.18)
         if res["traco_medio_ruidoso"]:
             m_ruido = np.array(res["traco_medio_ruidoso"])
             s_ruido = np.array(res["traco_std_ruidoso"])
-            ax.plot(epocas, m_ruido, label="Ruidosos (média)", color="#d62728", linestyle="--", linewidth=2)
-            ax.fill_between(epocas, m_ruido - 0.5 * s_ruido, m_ruido + 0.5 * s_ruido, color="#d62728", alpha=0.18)
+            ax_tr.plot(epocas, m_ruido, label="Ruidosos (média)", color="#d62728", linestyle="--", linewidth=2)
+            ax_tr.fill_between(epocas, m_ruido - 0.5 * s_ruido, m_ruido + 0.5 * s_ruido, color="#d62728", alpha=0.18)
+        ax_tr.set_title(f"Ruído ρ = {int(res['noise_rate'] * 100)}%")
+        ax_tr.grid(True, alpha=0.3)
+        ax_tr.legend(loc="best")
 
-        ax.set_title(f"Ruído ρ = {int(res['noise_rate'] * 100)}%")
-        ax.set_xlabel("Época")
-        ax.grid(True, alpha=0.3)
-        ax.legend(loc="best")
+        # Linha inferior: Norma do gradiente ||∇ℓ_i||_2
+        ax_gn = axes[1, col]
+        gm_limpo = np.array(res["gnorm_medio_limpo"])
+        gs_limpo = np.array(res["gnorm_std_limpo"])
+        ax_gn.plot(epocas, gm_limpo, label="Limpos (média)", color="#1f77b4", linewidth=2)
+        ax_gn.fill_between(epocas, gm_limpo - 0.5 * gs_limpo, gm_limpo + 0.5 * gs_limpo, color="#1f77b4", alpha=0.18)
+        if res["gnorm_medio_ruidoso"]:
+            gm_ruido = np.array(res["gnorm_medio_ruidoso"])
+            gs_ruido = np.array(res["gnorm_std_ruidoso"])
+            ax_gn.plot(epocas, gm_ruido, label="Ruidosos (média)", color="#d62728", linestyle="--", linewidth=2)
+            ax_gn.fill_between(epocas, gm_ruido - 0.5 * gs_ruido, gm_ruido + 0.5 * gs_ruido, color="#d62728", alpha=0.18)
+        ax_gn.set_xlabel("Época")
+        ax_gn.grid(True, alpha=0.3)
 
-    axes[0].set_ylabel(r"Traço estimado $\widehat{\mathrm{tr}}(\nabla^2 \ell_i)$")
-    fig.suptitle(f"Trajetória da Curvatura Individual — {titulo_modelo}", fontsize=13)
+    axes[0, 0].set_ylabel(r"Traço $\mathrm{tr}(\nabla^2 \ell_i)$")
+    axes[1, 0].set_ylabel(r"Norma do gradiente $\|\nabla \ell_i\|_2$")
+    fig.suptitle(f"Trajetória da Curvatura e Gradiente Individual — {titulo_modelo}", fontsize=13)
     fig.tight_layout()
     fig.savefig(caminho_saida, dpi=160)
     plt.close(fig)
@@ -261,7 +384,7 @@ def plotar_auroc(todos_resultados: list, caminho_saida: Path):
     ax.set_title("Subprojeto 6A — Comparativo de AUROC (Hipóteses 10.2 e 10.3)")
     ax.set_xticks(x)
     ax.set_xticklabels(labels)
-    ax.set_ylim(0.4, 1.02)
+    ax.set_ylim(0.2, 1.02)
     ax.grid(True, axis="y", alpha=0.3)
     ax.legend(loc="best")
 
@@ -270,31 +393,56 @@ def plotar_auroc(todos_resultados: list, caminho_saida: Path):
     plt.close(fig)
 
 
+def _executar_tarefa(kwargs: dict):
+    return treinar_cenario(**kwargs)
+
+
 def main():
+    parser = argparse.ArgumentParser(description="Experimento Subprojeto 6A (MNIST Binário)")
+    parser.add_argument("--epochs", type=int, default=20)
+    parser.add_argument("--k-mon", type=int, default=1000)
+    parser.add_argument("--num-vectors", type=int, default=10)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--workers", type=int, default=3)
+    args = parser.parse_args()
+
     fig_dir = ROOT / "figures"
     fig_dir.mkdir(parents=True, exist_ok=True)
 
     taxas_ruido = [0.0, 0.2, 0.4]
     modelos = [("logreg", "Regressão Logística Binária"), ("mlp", "MLP (784→128→2, Tanh)")]
 
-    todos_resultados = []
-    for cod_modelo, nome_legivel in modelos:
-        res_modelo = []
-        for rho in taxas_ruido:
-            print(f"\n>>> Executando {nome_legivel} | ruído = {int(rho * 100)}%...")
-            res = treinar_cenario(
-                nome_modelo=cod_modelo,
-                noise_rate=rho,
-                epochs=25,
-                batch_size=128,
-                lr=0.05,
-                k_mon=200,
-                num_vectors=16,
-                seed=42,
-            )
-            res_modelo.append(res)
-            todos_resultados.append(res)
+    tarefas = [
+        {
+            "nome_modelo": cod,
+            "noise_rate": rho,
+            "epochs": args.epochs,
+            "batch_size": 128,
+            "k_mon": args.k_mon,
+            "num_vectors": args.num_vectors,
+            "seed": args.seed,
+        }
+        for cod, _ in modelos
+        for rho in taxas_ruido
+    ]
 
+    if args.workers > 1:
+        with ProcessPoolExecutor(max_workers=args.workers) as ex:
+            todos_resultados = list(ex.map(_executar_tarefa, tarefas))
+    else:
+        todos_resultados = [_executar_tarefa(t) for t in tarefas]
+
+    for cod_modelo, nome_legivel in modelos:
+        res_modelo = [r for r in todos_resultados if r["modelo"] == cod_modelo]
+        for res in res_modelo:
+            rho = res["noise_rate"]
+            print(
+                f"\n>>> {nome_legivel} | ruído={int(rho*100)}% | k_mon={res['k_mon']} | "
+                f"treino={res['tempo_treino_s']:.2f}s | eval={res['tempo_eval_s']:.2f}s "
+                f"({res['ms_por_exemplo_eval']:.3f} ms/ex)"
+            )
+            if "erro_rel_hutchinson_ep0" in res:
+                print(f"  [Verificação Exata LogReg] Erro rel. médio Hutchinson (M={res['num_vectors']}): {res['erro_rel_hutchinson_ep0']:.4f}")
             if rho > 0:
                 print(
                     f"  [H10.1] t_pico médio: limpo={res['t_pico_media_limpo']:.2f} "
@@ -306,6 +454,7 @@ def main():
                 print(
                     f"  [H10.2] AUROC -> t_pico={res['auroc_t_pico']:.4f} | "
                     f"AUC_curv={res['auroc_auc_curv']:.4f} | "
+                    f"gnorm_fim={res['auroc_gnorm_fim']:.4f} | "
                     f"perda(início/meio/fim)=({res['auroc_perda_inicio']:.4f}, "
                     f"{res['auroc_perda_meio']:.4f}, {res['auroc_perda_fim']:.4f}) | "
                     f"ΔAUROC={res['delta_auroc']:+.4f}"
