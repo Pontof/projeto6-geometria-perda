@@ -32,3 +32,18 @@ def perda_exemplo(logits, y, binaria=False, reduction="mean"):
         losses = F.softplus(-y_sinal * logits)
         return losses.mean() if reduction == "mean" else losses
     return F.cross_entropy(logits, y, reduction=reduction)
+
+
+@torch.no_grad()
+def curvatura_exata_logistica(model: RegressaoLogisticaBinaria, X: torch.Tensor, y: torch.Tensor):
+    """Calcula perda, ||∇ℓ_i||_2 e tr(∇²ℓ_i) exatos via Prop. 10.5 (incluindo viés)."""
+    logits = model(X)
+    y_sinal = 2.0 * y.float() - 1.0
+    margens = y_sinal * logits
+    perdas = F.softplus(-margens)
+    norm_sq_aug = (X ** 2).sum(dim=1) + 1.0  # +1 pelo termo de viés da camada linear
+    sig_m = torch.sigmoid(margens)
+    sig_neg_m = torch.sigmoid(-margens)
+    gnorms = sig_neg_m * torch.sqrt(norm_sq_aug)
+    traces = sig_m * sig_neg_m * norm_sq_aug
+    return perdas.numpy(), gnorms.numpy(), traces.numpy()
