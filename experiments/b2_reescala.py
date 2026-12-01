@@ -163,9 +163,33 @@ def run(seed, fator):
 
 if __name__ == "__main__":
     from pathlib import Path
+    from experiments.checkpoint import atomic_pickle, atomic_savez, load_pickle
     Path("figures").mkdir(exist_ok=True)
     Path("experiments/results").mkdir(parents=True, exist_ok=True)
-    res = {f: [run(s, f) for s in SEMENTES] for f in FATORES}
+    checkpoint_dir = Path("experiments/results/checkpoints/b2_reescala")
+
+    def executar(seed, fator):
+        caminho = checkpoint_dir / f"fator{fator}_seed{seed}.pkl"
+        salvo = load_pickle(caminho)
+        if salvo and salvo.get("complete"):
+            return tuple(salvo["result"])
+        resultado = run(seed, fator)
+        atomic_pickle(caminho, {"complete": True, "result": resultado})
+        return resultado
+
+    res = {f: [executar(s, f) for s in SEMENTES] for f in FATORES}
+    atomic_savez(
+        "experiments/results/b2_reescala.npz",
+        factors=np.array(FATORES), seeds=np.array(SEMENTES),
+        damping=np.array(DAMPING), tolerance=np.array(TOL),
+        result_columns=np.array([
+            "condition_number", "gd_iterations", "gd_converged",
+            "newton_iterations", "newton_converged",
+            "damped_ng_iterations", "damped_ng_converged",
+            "gd_seconds", "newton_seconds", "damped_ng_seconds",
+        ]),
+        results=np.array([[run_result for run_result in res[f]] for f in FATORES]),
+    )
 
     print(f"{'fator':>6} {'κ(XᵀX/N)':>11} {'GD (iter)':>22} {'Newton':>14} {'NG amort.':>14}")
     for f in FATORES:
@@ -198,14 +222,8 @@ if __name__ == "__main__":
     ax.set_xlabel("fator de reescala de uma variável")
     ax.set_ylabel(f"iterações até L - L* < {TOL:g}")
     ax.legend(); plt.tight_layout()
-    plt.savefig("figures/b2_h106_reescala.png", dpi=150)
-    np.savez_compressed("experiments/results/b2_reescala.npz",
-                        factors=np.array(FATORES), seeds=np.array(SEMENTES),
-                        damping=np.array(DAMPING), tolerance=np.array(TOL),
-                        result_columns=np.array([
-                            "condition_number", "gd_iterations", "gd_converged",
-                            "newton_iterations", "newton_converged",
-                            "damped_ng_iterations", "damped_ng_converged",
-                            "gd_seconds", "newton_seconds", "damped_ng_seconds",
-                        ]),
-                        results=np.array([[run_result for run_result in res[f]] for f in FATORES]))
+    try:
+        plt.savefig("figures/b2_h106_reescala.png", dpi=150)
+    except Exception as exc:
+        print(f"figura não gravada ({exc}); os números estão em experiments/results/b2_reescala.npz",
+              flush=True)
