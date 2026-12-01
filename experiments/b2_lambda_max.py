@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import torch, torch.nn as nn
 import matplotlib.pyplot as plt
-from src.hvp import lambda_max
+from src.hvp import lambda_max, vetor_espectral
 from experiments.checkpoint import (
     AgregadoProtegido,
     atomic_pickle,
@@ -66,13 +66,14 @@ def run(eta, seed, dataset="synthetic", checkpoint_path=None):
         model.load_state_dict(salvo["model"])
         lams, losses = list(salvo["hessian"]), list(salvo["loss"])
         v = salvo["v"]
+        v0 = salvo.get("v0")
         divergiu = salvo["diverged"]
         step_times = list(salvo["step_times"])
         spectrum_times = list(salvo["spectrum_times"])
         inicio = salvo["epoch_done"]
         print(f"retomando η={eta}, semente={seed} da época {inicio}", flush=True)
     else:
-        lams, losses, v, divergiu = [], [], None, False
+        lams, losses, v, v0, divergiu = [], [], None, None, False
         step_times, spectrum_times = [], []
         inicio = 0
     params = list(model.parameters())
@@ -88,6 +89,7 @@ def run(eta, seed, dataset="synthetic", checkpoint_path=None):
             "complete": completo, "diverged": bool(divergiu),
             "model": {k: valor.detach().cpu().clone() for k, valor in model.state_dict().items()},
             "v": None if v is None else [tensor.detach().cpu().clone() for tensor in v],
+            "v0": None if v0 is None else [tensor.detach().cpu().clone() for tensor in v0],
             "hessian": [float(x) for x in lams],
             "loss": [float(x) for x in losses],
             "step_times": [float(x) for x in step_times],
@@ -111,7 +113,10 @@ def run(eta, seed, dataset="synthetic", checkpoint_path=None):
                 persistir(ep + 1, False)
                 break
             start = time.perf_counter()
-            iters = LANCZOS_ITERS_INICIAL if v is None else LANCZOS_ITERS
+            if v is None:
+                v0 = vetor_espectral(params, seed, salt=0)
+                v = v0
+            iters = LANCZOS_ITERS_INICIAL if v is v0 else LANCZOS_ITERS
             lam, v = lambda_max(loss_fn, params, iters=iters, v=v)
             spectrum_times.append(time.perf_counter() - start)
             lams.append(lam)

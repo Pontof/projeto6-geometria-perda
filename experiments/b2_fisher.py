@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import torch, torch.nn as nn
 import matplotlib.pyplot as plt
-from src.hvp import lambda_max
+from src.hvp import lambda_max, vetor_espectral
 from src.fisher import lambda_max_fisher
 from experiments.checkpoint import (
     AgregadoProtegido,
@@ -58,12 +58,14 @@ def run(eta, seed, dataset="synthetic", checkpoint_path=None):
         model.load_state_dict(salvo["model"])
         lH, lF, perda = list(salvo["hessian"]), list(salvo["fisher"]), list(salvo["loss"])
         vH, vF = salvo["vH"], salvo["vF"]
+        vH0, vF0 = salvo.get("vH0"), salvo.get("vF0")
         divergiu = salvo["diverged"]
         t_step, t_spectrum = list(salvo["step_times"]), list(salvo["spectrum_times"])
         inicio = salvo["epoch_done"]
         print(f"retomando η={eta}, semente={seed} da época {inicio}", flush=True)
     else:
         lH, lF, perda, vH, vF = [], [], [], None, None
+        vH0, vF0 = None, None
         t_step, t_spectrum = [], []
         divergiu = False
         inicio = 0
@@ -79,6 +81,7 @@ def run(eta, seed, dataset="synthetic", checkpoint_path=None):
             "complete": completo, "diverged": bool(divergiu),
             "model": {k: v.detach().cpu().clone() for k, v in model.state_dict().items()},
             "vH": _clonar_vetor(vH), "vF": _clonar_vetor(vF),
+            "vH0": _clonar_vetor(vH0), "vF0": _clonar_vetor(vF0),
             "hessian": [float(x) for x in lH],
             "fisher": [float(x) for x in lF],
             "loss": [float(x) for x in perda],
@@ -103,8 +106,14 @@ def run(eta, seed, dataset="synthetic", checkpoint_path=None):
                 divergiu = True
                 persistir(ep + 1, False)
                 break
-            h_iters = POWER_ITERS_INICIAL if vH is None else POWER_ITERS
-            f_iters = POWER_ITERS_INICIAL if vF is None else POWER_ITERS
+            if vH is None:
+                vH0 = vetor_espectral(params, seed, salt=0)
+                vH = vH0
+            if vF is None:
+                vF0 = vetor_espectral(params, seed, salt=1)
+                vF = vF0
+            h_iters = POWER_ITERS_INICIAL if vH is vH0 else POWER_ITERS
+            f_iters = POWER_ITERS_INICIAL if vF is vF0 else POWER_ITERS
             h, vH = lambda_max(loss_fn, params, iters=h_iters, v=vH)
             f, vF = lambda_max_fisher(model, X, iters=f_iters, v=vF)
             lH.append(h); lF.append(f); perda.append(current_loss)

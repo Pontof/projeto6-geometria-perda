@@ -75,3 +75,16 @@ def test_lambda_max_com_deslocamento_em_matriz_indefinida():
 
     lam_alg, _ = lambda_max(loss_fn, [theta], iters=50, v=[v0], shift=-10.0)
     assert abs(lam_alg - 3.0) < 1e-6
+
+
+def test_vetor_espectral_depende_so_da_semente():
+    from src.hvp import vetor_espectral
+
+    params = [torch.zeros(4, dtype=torch.float64), torch.zeros(2, 3, dtype=torch.float64)]
+    torch.manual_seed(123)
+    primeiro = vetor_espectral(params, seed=7, salt=0)
+    torch.manual_seed(999)
+    de_novo = vetor_espectral(params, seed=7, salt=0)
+    outro = vetor_espectral(params, seed=7, salt=1)
+    assert all(torch.equal(a, b) for a, b in zip(primeiro, de_novo))
+    assert not torch.equal(primeiro[0], outro[0])
