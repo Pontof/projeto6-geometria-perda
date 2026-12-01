@@ -15,7 +15,7 @@ As dependências estão em `pyproject.toml`. Na raiz do repositório:
 
     uv sync
 
-## Reprodução (Comando Único)
+## Reprodução do Subprojeto 6A
     uv run pytest -v && uv run python experiments/exp_6a.py
 
 ## Experimentos do Subprojeto 6B
