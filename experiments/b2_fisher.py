@@ -7,7 +7,14 @@ import torch, torch.nn as nn
 import matplotlib.pyplot as plt
 from src.hvp import lambda_max
 from src.fisher import lambda_max_fisher
-from experiments.checkpoint import atomic_pickle, atomic_savez, load_pickle, trajectory_path
+from experiments.checkpoint import (
+    AgregadoProtegido,
+    atomic_pickle,
+    load_complete_trajectories,
+    load_pickle,
+    trajectory_path,
+    write_eta_seed_grid,
+)
 from experiments.data_6b import load_data_6b
 
 RUIDO = 0.2
@@ -81,6 +88,8 @@ def run(eta, seed, dataset="synthetic", checkpoint_path=None):
         })
 
     for ep in range(inicio, EPOCAS):
+        if divergiu:
+            break
         start = time.perf_counter()
         g = torch.autograd.grad(loss_fn(), params)
         with torch.no_grad():
@@ -131,33 +140,39 @@ if __name__ == "__main__":
     npz_path = f"experiments/results/b2_fisher{suffix}.npz"
 
     def gravar_agregado():
-        forma = (len(ETAS), len(SEMENTES), len(EPS))
-        hessian = np.full(forma, np.nan)
-        fisher = np.full(forma, np.nan)
-        loss = np.full(forma, np.nan)
-        diverged = np.zeros((len(ETAS), len(SEMENTES)), dtype=bool)
-        step = np.full((len(ETAS), len(SEMENTES)), np.nan)
-        spectrum = np.full((len(ETAS), len(SEMENTES)), np.nan)
-        for j, eta in enumerate(ETAS):
-            for i, seed in enumerate(SEMENTES):
-                salvo = load_pickle(trajectory_path(
-                    "b2_fisher", args.dataset, args.epochs, eta, seed))
-                if not salvo or not salvo.get("complete"):
-                    continue
-                resultado = salvo["result"]
-                hessian[j, i] = resultado[0]
-                fisher[j, i] = resultado[1]
-                loss[j, i] = resultado[2]
-                diverged[j, i] = resultado[3]
-                step[j, i] = resultado[4]
-                spectrum[j, i] = resultado[5]
-        atomic_savez(
-            npz_path, dataset=args.dataset, epochs_per_run=args.epochs,
-            etas=np.array(ETAS), seeds=np.array(SEMENTES), epochs=np.array(EPS),
-            spectral_iters=np.array([POWER_ITERS_INICIAL, POWER_ITERS]),
-            hessian=hessian, fisher=fisher, loss=loss, diverged=diverged,
-            mean_step_seconds=step, mean_spectrum_seconds=spectrum,
-        )
+        cells = {}
+        for salvo in load_complete_trajectories("b2_fisher", args.dataset, args.epochs):
+            resultado = salvo["result"]
+            if len(resultado[0]) != len(EPS):
+                print(
+                    f"checkpoint η={salvo['eta']} semente={salvo['seed']} tem "
+                    f"{len(resultado[0])} medidas e esta execução espera {len(EPS)}; "
+                    "fica fora deste agregado",
+                    flush=True,
+                )
+                continue
+            cells[(float(salvo["eta"]), int(salvo["seed"]))] = {
+                "hessian": np.asarray(resultado[0], dtype=float),
+                "fisher": np.asarray(resultado[1], dtype=float),
+                "loss": np.asarray(resultado[2], dtype=float),
+                "diverged": bool(resultado[3]),
+                "mean_step_seconds": float(resultado[4]),
+                "mean_spectrum_seconds": float(resultado[5]),
+            }
+        try:
+            write_eta_seed_grid(
+                npz_path, ETAS, SEMENTES, cells,
+                vector_fields=("hessian", "fisher", "loss"),
+                scalar_fields=("diverged", "mean_step_seconds", "mean_spectrum_seconds"),
+                epochs=np.array(EPS),
+                metadata={
+                    "dataset": args.dataset,
+                    "epochs_per_run": args.epochs,
+                    "spectral_iters": np.array([POWER_ITERS_INICIAL, POWER_ITERS]),
+                },
+            )
+        except AgregadoProtegido as exc:
+            print(f"agregado não substituído ({exc})", flush=True)
 
     fig, axes = plt.subplots(2, len(ETAS), figsize=(14, 7), sharex=True, squeeze=False)
     for j, eta in enumerate(ETAS):

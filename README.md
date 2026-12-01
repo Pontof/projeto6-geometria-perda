@@ -22,8 +22,8 @@ As dependências estão em `pyproject.toml`. Na raiz do repositório:
 
 Execute da raiz do repositório, após instalar as dependências:
 
-    uv run python -m experiments.b2_lambda_max
-    uv run python -m experiments.b2_fisher
+    uv run python -m experiments.b2_lambda_max --measure-schedule h104-sintetico
+    uv run python -m experiments.b2_fisher --measure-every 10
     uv run python -m experiments.b2_reescala
 
 Para repetir o protocolo MNIST do plano (mesmas 5 mil imagens entre sementes,
@@ -35,8 +35,10 @@ Para repetir o protocolo MNIST do plano (mesmas 5 mil imagens entre sementes,
 Os dois primeiros scripts usam MLP com `tanh`, lote completo, cinco sementes,
 20% de rótulos efetivamente corrompidos e quatro taxas de aprendizado em escala
 logarítmica. Com MNIST, as imagens são fixas entre sementes, enquanto a corrupção
-dos rótulos e a inicialização do modelo variam por semente. As estimativas
-espectrais são registradas a cada época; os vetores são inicializados com 20
+dos rótulos e a inicialização do modelo variam por semente. Nos arquivos
+sintéticos, H10.4 usa a grade `h104-sintetico` (250 medições) e H10.5 mede a
+cada 10 épocas; sem esses argumentos, os scripts medem toda época. No MNIST,
+as estimativas espectrais são registradas a cada época. Os vetores são inicializados com 20
 passos e atualizados com duas iterações quentes por época para Lanczos e potência.
 O experimento de reescala
 usa regressão logística sintética com fatores 1, 10 e 100 e compara GD,

@@ -6,7 +6,14 @@ import numpy as np
 import torch, torch.nn as nn
 import matplotlib.pyplot as plt
 from src.hvp import lambda_max
-from experiments.checkpoint import atomic_pickle, atomic_savez, load_pickle, trajectory_path
+from experiments.checkpoint import (
+    AgregadoProtegido,
+    atomic_pickle,
+    load_complete_trajectories,
+    load_pickle,
+    trajectory_path,
+    write_eta_seed_grid,
+)
 from experiments.data_6b import load_data_6b
 
 # ---- Configuração do experimento ----
@@ -19,6 +26,20 @@ LANCZOS_ITERS_INICIAL = 20    # convergência inicial do vetor de Ritz
 
 # O plano experimental solicita uma estimativa espectral em cada época.
 EP_MEDIDAS = list(range(1, EPOCAS + 1))
+
+
+def medidas_h104_sinteticas(epocas: int = EPOCAS) -> list[int]:
+    """Grade das 250 medições gravadas em ``b2_lambda_max.npz``.
+
+    Até a época 199, épocas ímpares e múltiplos de 10; da 200 em diante, de
+    dez em dez. Sem ``--measure-schedule h104-sintetico`` o script mede toda
+    época e não reproduz esse arquivo.
+    """
+    if epocas <= 0:
+        raise ValueError("epocas deve ser positivo.")
+    early = [epoca for epoca in range(1, min(epocas, 199) + 1) if epoca % 2 == 1 or epoca % 10 == 0]
+    late = list(range(200, epocas + 1, 10))
+    return early + late
 
 
 def _resultado(lams, losses, divergiu, step_times, spectrum_times):
@@ -75,6 +96,8 @@ def run(eta, seed, dataset="synthetic", checkpoint_path=None):
         })
 
     for ep in range(inicio, EPOCAS):
+        if divergiu:
+            break
         start = time.perf_counter()
         g = torch.autograd.grad(loss_fn(), params)
         with torch.no_grad():
@@ -105,6 +128,8 @@ if __name__ == "__main__":
     parser.add_argument("--epochs", type=int, default=EPOCAS)
     parser.add_argument("--measure-epochs", type=int, nargs="+", default=None,
                         help="épocas específicas para medir λmax(H)")
+    parser.add_argument("--measure-schedule", choices=("h104-sintetico",), default=None,
+                        help="grade do arquivo sintético: 250 medições até a época --epochs")
     parser.add_argument("--seeds", type=int, nargs="+", default=SEMENTES)
     parser.add_argument("--etas", type=float, nargs="+", default=ETAS)
     parser.add_argument("--threads", type=int, default=1)
@@ -116,7 +141,11 @@ if __name__ == "__main__":
     EPOCAS, SEMENTES, ETAS = args.epochs, args.seeds, args.etas
     LANCZOS_ITERS = args.spectral_iters
     torch.set_num_threads(args.threads)
-    if args.measure_epochs is not None:
+    if args.measure_epochs is not None and args.measure_schedule is not None:
+        parser.error("use apenas um entre --measure-epochs e --measure-schedule")
+    if args.measure_schedule == "h104-sintetico":
+        EP_MEDIDAS = medidas_h104_sinteticas(EPOCAS)
+    elif args.measure_epochs is not None:
         if any(e <= 0 or e > EPOCAS for e in args.measure_epochs):
             parser.error("cada época em --measure-epochs deve estar entre 1 e --epochs")
         EP_MEDIDAS = sorted(set(args.measure_epochs))
@@ -129,32 +158,38 @@ if __name__ == "__main__":
     npz_path = f"experiments/results/b2_lambda_max{suffix}.npz"
 
     def gravar_agregado():
-        forma = (len(ETAS), len(SEMENTES), len(EP_MEDIDAS))
-        hessian = np.full(forma, np.nan)
-        loss = np.full(forma, np.nan)
-        diverged = np.zeros((len(ETAS), len(SEMENTES)), dtype=bool)
-        step = np.full((len(ETAS), len(SEMENTES)), np.nan)
-        spectrum = np.full((len(ETAS), len(SEMENTES)), np.nan)
-        for j, eta in enumerate(ETAS):
-            for i, seed in enumerate(SEMENTES):
-                salvo = load_pickle(trajectory_path(
-                    "b2_lambda_max", args.dataset, args.epochs, eta, seed))
-                if not salvo or not salvo.get("complete"):
-                    continue
-                resultado = salvo["result"]
-                hessian[j, i] = resultado[0]
-                loss[j, i] = resultado[1]
-                diverged[j, i] = resultado[2]
-                step[j, i] = resultado[3]
-                spectrum[j, i] = resultado[4]
-        atomic_savez(
-            npz_path, dataset=args.dataset, epochs_per_run=args.epochs,
-            etas=np.array(ETAS), seeds=np.array(SEMENTES),
-            epochs=np.array(EP_MEDIDAS),
-            spectral_iters=np.array([LANCZOS_ITERS_INICIAL, LANCZOS_ITERS]),
-            hessian=hessian, loss=loss, diverged=diverged,
-            mean_step_seconds=step, mean_spectrum_seconds=spectrum,
-        )
+        cells = {}
+        for salvo in load_complete_trajectories("b2_lambda_max", args.dataset, args.epochs):
+            resultado = salvo["result"]
+            if len(resultado[0]) != len(EP_MEDIDAS):
+                print(
+                    f"checkpoint η={salvo['eta']} semente={salvo['seed']} tem "
+                    f"{len(resultado[0])} medidas e esta execução espera {len(EP_MEDIDAS)}; "
+                    "fica fora deste agregado",
+                    flush=True,
+                )
+                continue
+            cells[(float(salvo["eta"]), int(salvo["seed"]))] = {
+                "hessian": np.asarray(resultado[0], dtype=float),
+                "loss": np.asarray(resultado[1], dtype=float),
+                "diverged": bool(resultado[2]),
+                "mean_step_seconds": float(resultado[3]),
+                "mean_spectrum_seconds": float(resultado[4]),
+            }
+        try:
+            write_eta_seed_grid(
+                npz_path, ETAS, SEMENTES, cells,
+                vector_fields=("hessian", "loss"),
+                scalar_fields=("diverged", "mean_step_seconds", "mean_spectrum_seconds"),
+                epochs=np.array(EP_MEDIDAS),
+                metadata={
+                    "dataset": args.dataset,
+                    "epochs_per_run": args.epochs,
+                    "spectral_iters": np.array([LANCZOS_ITERS_INICIAL, LANCZOS_ITERS]),
+                },
+            )
+        except AgregadoProtegido as exc:
+            print(f"agregado não substituído ({exc})", flush=True)
 
     fig, axes = plt.subplots(2, len(ETAS), figsize=(16, 7), sharex=True, squeeze=False)
     all_results = {}

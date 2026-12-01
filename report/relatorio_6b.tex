@@ -36,11 +36,11 @@
 \maketitle
 
 \begin{abstract}
-Este trabalho investiga como os espectros da Hessiana e da informação de Fisher se relacionam durante o treinamento de classificadores, como a curvatura observada se compara ao limite local $2/\eta$ do gradiente descendente e como métodos de segunda ordem respondem à reparametrização linear. Verificamos analiticamente e por diferenciação automática que, na regressão logística binária, a Hessiana coincide com a Fisher do modelo; em uma rede \textit{softmax} com uma camada oculta, a Hessiana se decompõe em um termo de Gauss--Newton positivo semidefinido e um resíduo que pode torná-la indefinida. Em dados sintéticos, treinamos um MLP em lote completo por 1.500 épocas, com cinco sementes e quatro taxas de aprendizado. A diferença relativa entre os maiores autovalores de Hessiana e Fisher permaneceu em platô ou aumentou em três das quatro taxas. A reescala de uma entrada elevou as iterações médias do gradiente descendente de 34 para 236.118, enquanto Newton sem amortecimento convergiu em quatro passos em todas as configurações. No subconjunto fixo de 5.000 imagens MNIST, o mesmo protocolo foi executado por 1.500 épocas, com espectro em toda época. O pico de $\lmax(H)$ ultrapassou $2/\eta$ nas quatro taxas, sem divergência numérica; a perda final ficou entre 0,295 e 0,557 para $\eta\le 2$ e em 7,73 para $\eta=4$. A diferença relativa entre $\lmax(H)$ e $\lmax(F)$ não acompanhou essa queda da perda: estacionou em torno de 6\% a 8\% para $\eta=0{,}5$ e 1, caiu de cerca de 0,84 para cerca de 0,10 e depois estacionou para $\eta=2$, e permaneceu da ordem de 1 para $\eta=4$ depois de um pico inicial.
+Este trabalho investiga como os espectros da Hessiana e da informação de Fisher se relacionam durante o treinamento de classificadores, como a curvatura observada se compara ao limite local $2/\eta$ do gradiente descendente e como métodos de segunda ordem respondem à reparametrização linear. Verificamos analiticamente e por diferenciação automática que, na regressão logística binária, a Hessiana coincide com a Fisher do modelo; em uma rede \textit{softmax} com uma camada oculta, a Hessiana se decompõe em um termo de Gauss--Newton positivo semidefinido e um resíduo que pode torná-la indefinida. Treinamos um MLP em lote completo por 1.500 épocas, com cinco sementes e quatro taxas ($\eta\in\{0{,}5,1,2,4\}$), em dados sintéticos e em 5.000 imagens fixas do MNIST. Nos sintéticos, a diferença relativa entre $\lmax(H)$ e $\lmax(F)$ permaneceu em platô ou cresceu em três das quatro taxas. No MNIST, $\lmax(H)$ ultrapassou $2/\eta$ nas quatro taxas sem divergência numérica (perda final de 0,295--0,557 para $\eta\le 2$ e 7,73 para $\eta=4$), enquanto a diferença relativa estacionou em 6\%--10\% para $\eta\le 2$ e na ordem de 1 para $\eta=4$. Sob reescala de uma entrada (fatores 1, 10 e 100), o gradiente descendente saltou de 34 para 236.118 iterações (0,062--0,068~ms/iteração; até 14,55~s), ao passo que Newton e o gradiente natural amortecido ($F+10^{-3}I$) convergiram em quatro passos (0,39--1,84~ms/iteração) em todas as configurações.
+\end{abstract}
 
 \medskip
 \noindent\textbf{Palavras-chave:} Hessiana; informação de Fisher; Gauss--Newton; gradiente natural; invariância à parametrização.
-\end{abstract}
 
 \section{Introdução}
 
@@ -80,13 +80,13 @@ Sob uma reparametrização linear invertível $\theta=A\varphi$, vale $\widetild
 
 \subsection{Implementação e verificação numérica}
 
-O código foi implementado em PyTorch. A Hessiana é aplicada por produtos Hessiana-vetor sem materializar a matriz. Para a Hessiana possivelmente indefinida, $\lmax(H)$ foi estimado por Lanczos, que aproxima o maior autovalor algébrico; para a Fisher, semidefinida positiva, foi usada iteração de potências. Em cada trajetória, os vetores são inicializados com 20 iterações na primeira época e atualizados por duas iterações quentes em cada época subsequente. O reaproveitamento explora a variação gradual do vetor dominante ao longo do treino e permite registrar uma estimativa em todas as épocas; o número de iterações está salvo nos arquivos de resultados.
+O código foi implementado em PyTorch. A Hessiana é aplicada por produtos Hessiana-vetor sem materializar a matriz. Para a Hessiana possivelmente indefinida (caso discutido na Proposição 10.3 da especificação \cite{projeto6}, originalmente por deslocamento $H - cI$), $\lmax(H)$ foi estimado por Lanczos, que aproxima diretamente o maior autovalor algébrico; para a Fisher, semidefinida positiva, foi usada iteração de potências. Em cada trajetória, os vetores são inicializados com 20 iterações na primeira época e atualizados por duas iterações quentes em cada época subsequente. O reaproveitamento explora a variação gradual do vetor dominante ao longo do treino e permite registrar uma estimativa em todas as épocas; o número de iterações está salvo nos arquivos de resultados.
 
-A igualdade logística, a decomposição em rede pequena e as transformações de coordenadas foram verificadas com fórmulas fechadas e diferenciação automática. A identidade da Equação~\ref{eq:gn} também foi verificada no notebook por cálculo independente do resíduo a partir das Hessianas dos logits. A suíte automatizada executada no ambiente do projeto aprovou 16 testes. Os cálculos e registros experimentais estão nos diretórios \texttt{src/}, \texttt{tests/}, \texttt{experiments/} e \texttt{notebooks/}.
+A igualdade logística, a decomposição em rede pequena e as transformações de coordenadas foram verificadas com fórmulas fechadas e diferenciação automática. A identidade da Equação~\ref{eq:gn} também foi verificada em \texttt{notebooks/analise\_exploratoria\_6b.ipynb} por cálculo independente do resíduo a partir das Hessianas dos logits, e o histórico de hipóteses encontra-se em \texttt{notebooks/hipoteses\_B2.ipynb}. A suíte automatizada executada no ambiente do projeto aprovou 27 testes (\texttt{uv run pytest -v}), cobrindo o núcleo comum, as propriedades e os dados do Subprojeto 6B (\texttt{tests/test\_subproject\_6b.py}, \texttt{tests/test\_fisher.py}, \texttt{tests/test\_data\_6b.py} e \texttt{tests/test\_reescala.py}) e o módulo de checkpointing. Os cálculos e registros experimentais estão nos diretórios \texttt{src/}, \texttt{tests/}, \texttt{experiments/} e \texttt{notebooks/}.
 
 \subsection{Experimentos espectrais H10.4 e H10.5}
 
-Nos experimentos sintéticos, cada semente gerou $N=500$ observações com $D=20$ entradas e três classes; 20\% dos rótulos foram substituídos por uma classe diferente. O modelo foi um MLP $20\to32\to3$, com uma camada \textit{tanh}, entropia cruzada e gradiente descendente em lote completo. Foram usadas cinco sementes (0--4), taxas $\eta\in\{0{,}5,1,2,4\}$, 1.500 épocas e precisão \texttt{float64}. O arquivo sintético de H10.4 contém 250 medições entre as épocas 1 e 1.500; o de H10.5, uma medição a cada 10 épocas. No MNIST, as duas hipóteses registram uma estimativa por época.
+Nos experimentos sintéticos, cada semente gerou $N=500$ observações com $D=20$ entradas e três classes; 20\% dos rótulos foram substituídos por uma classe diferente. O modelo foi um MLP $20\to32\to3$, com uma camada \textit{tanh}, entropia cruzada e gradiente descendente em lote completo. Foram usadas cinco sementes (0--4), taxas $\eta\in\{0{,}5,1,2,4\}$, 1.500 épocas e precisão \texttt{float64}. O arquivo sintético de H10.4 contém 250 medições entre as épocas 1 e 1.500 (ímpares e múltiplos de 10 até a época 199, depois de dez em dez); o de H10.5, uma medição a cada 10 épocas, a partir da época 10. Essas grades são as dos comandos da seção de reprodutibilidade. Sem esses argumentos, os scripts medem toda época. No MNIST, as duas hipóteses registram uma estimativa por época.
 
 Em ambos os experimentos espectrais, uma execução foi marcada como divergente se a perda se tornasse não finita ou excedesse $10^6$. Esse é um critério operacional do código; uma perda finita alta indica otimização ruim, mas não é classificada automaticamente como divergência.
 
@@ -96,17 +96,17 @@ Na avaliação MNIST, as cinco sementes usam o mesmo subconjunto fixo de 5.000 i
 
 Foram gerados dados logísticos sintéticos com $N=500$, $D=5$ e ruído de rótulo efetivo de 10\% (50 rótulos alterados por semente). A primeira coluna de $X$ foi multiplicada por 1, 10 ou 100. Para cada uma das cinco sementes, o problema-base e os rótulos foram mantidos, variando-se apenas a escala da entrada. O gradiente descendente usou $\eta=1/L$, com $L=\lambda_{\max}(X^\top X/N)/4$, tolerância absoluta $L(\theta)-L^*<10^{-6}$ e limite de 300.000 iterações; o critério foi verificado a cada dez iterações. $L^*$ foi aproximado por Newton até norma do gradiente inferior a $10^{-10}$.
 
-O método de segunda ordem foi Newton sem amortecimento com busca de passo de Armijo, que coincide com o gradiente natural sem amortecimento porque $F=H$ na regressão logística. A escolha preserva a invariância exata, mas difere do enunciado amortecido original de H10.6. A matriz de condicionamento reportada é $X^\top X/N$, usada como medida da reescala; ela não é o número de condição da Hessiana ao longo de toda a trajetória.
+Foram executados dois métodos de segunda ordem, ambos com busca de passo de Armijo. O Newton sem amortecimento coincide com o gradiente natural sem amortecimento porque $F=H$ na regressão logística e preserva a invariância exata. O gradiente natural amortecido resolve $(F+\lambda I)d=g$ com $\lambda=10^{-3}$; é o método da Hipótese 10.6, e o termo $\lambda I$ não é exatamente invariante. A tabela registra os dois. A matriz de condicionamento reportada é $X^\top X/N$, usada como medida da reescala; ela não é o número de condição da Hessiana ao longo de toda a trajetória.
 
 \subsection{Reprodutibilidade}
 
 Os experimentos sintéticos de espectro e reescala foram executados pelos seguintes comandos:
 \begin{itemize}
-    \item \texttt{python -m experiments.b2\_lambda\_max};
-    \item \texttt{python -m experiments.b2\_fisher};
+    \item \texttt{python -m experiments.b2\_lambda\_max {-}{-}measure-schedule h104-sintetico};
+    \item \texttt{python -m experiments.b2\_fisher {-}{-}measure-every 10};
     \item \texttt{python -m experiments.b2\_reescala}.
 \end{itemize}
-A execução MNIST foi reproduzida com \texttt{--dataset mnist --epochs 1500} e, para H10.5, \texttt{--measure-every 1}. Os arquivos compactados estão em \texttt{experiments/results/}; as figuras estão em \texttt{figures/}. As execuções utilizaram CPU e uma thread nos scripts espectrais. O download do MNIST foi feito por \texttt{torchvision}.
+A execução MNIST foi reproduzida com \texttt{{-}{-}dataset mnist {-}{-}epochs 1500} e, para H10.5, \texttt{{-}{-}measure-every 1}. Os arquivos compactados estão em \texttt{experiments/results/}; as figuras estão em \texttt{figures/}. As execuções utilizaram CPU e uma thread nos scripts espectrais. O download do MNIST foi feito por \texttt{torchvision}.
 
 \section{Resultados}
 
@@ -187,7 +187,24 @@ Fator & $\kappa$ médio & GD: iterações [mín.--máx.] & GD conv. & Newton & N
 }
 \end{table}
 
-O custo por iteração de cada método é registrado junto aos resultados numéricos; a comparação de iterações separa o efeito da geometria do custo de uma iteração.
+A Tabela~\ref{tab:custo-h106} apresenta o custo computacional por iteração e o tempo total até a tolerância na reescala: embora cada passo dos métodos de segunda ordem custe cerca de $6\times$ a $30\times$ mais que um passo de GD em $D=5$, o número fixo de 4 passos torna o tempo total ordens de grandeza menor no fator 100. Nos experimentos espectrais do MLP, o custo médio por época de treino e por medição espectral foi de $0{,}78$--$0{,}85$~ms e $59{,}8$--$64{,}9$~ms em H10.4 sintético, $0{,}88$--$0{,}91$~ms e $123{,}6$--$129{,}5$~ms em H10.5 sintético, e $30{,}6$--$39{,}0$~ms e $133{,}6$--$167{,}4$~ms em H10.4 no MNIST (5.000 exemplos).
+
+\begin{table}[H]
+\centering
+\caption{Custo médio por iteração (ms/it.) e tempo total (s) até $L-L^*<10^{-6}$ em H10.6 (média de cinco sementes).}
+\label{tab:custo-h106}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}rrrrrrr@{}}
+\toprule
+Fator & GD (ms/it.) & GD total (s) & Newton (ms/it.) & Newton total (s) & NG amort. (ms/it.) & NG amort. total (s) \\
+\midrule
+1 & 0,0682 & 0,0024 & 0,3913 & 0,0016 & 0,4581 & 0,0018 \\
+10 & 0,0619 & 0,1462 & 0,7512 & 0,0030 & 0,6908 & 0,0028 \\
+100 & 0,0617 & 14,5455 & 1,8435 & 0,0074 & 0,4638 & 0,0019 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
 
 \begin{figure}[H]
     \centering
@@ -254,7 +271,7 @@ Para $\eta=4$, o valor inicial é um pico estreito: por volta da época 20 a dif
 
 \subsection{Relação entre Hessiana e Fisher durante o treino}
 
-Na regressão logística, $H=F_{\mathrm{modelo}}$ exatamente, em concordância com a Proposição 10.7. No MLP, a proximidade observada entre os autovalores não implica identidade: a Equação~\ref{eq:gn} contém o resíduo de curvatura dos logits. No sintético, a diferença relativa ficou entre aproximadamente 0,9\% e 4,0\% nas primeiras medições e terminou entre 1,4\% e 1,9\%; portanto, não diminuiu de forma geral com a perda. No MNIST, a perda de H10.4 continua caindo até a época 1.500: de cerca de 2,1 para 0,295--0,557 quando $\eta\le 2$, sem se aproximar de zero. A diferença relativa da Figura~\ref{fig:h105-mnist} passa de 0,158 para 0,064 ($\eta=0{,}5$), de 0,101 para 0,084 ($\eta=1$) e de 0,841 para 0,100 ($\eta=2$) entre o início e o fim; depois da queda inicial, o patamar permanece enquanto a perda segue diminuindo. Para $\eta=4$ a diferença sai de um pico da ordem de $10^{1}$ e termina em 1,05, com perda final 7,73. H10.5 não foi apoiada como regra geral, nem no sintético, onde a perda ficou abaixo de $10^{-3}$, nem no MNIST de 1.500 épocas.
+Na regressão logística, $H=F_{\mathrm{modelo}}$ exatamente, em concordância com a Proposição 10.7. No MLP, a proximidade observada entre os autovalores não implica identidade: a Equação~\ref{eq:gn} contém o resíduo de curvatura dos logits \cite{martens2020}. No sintético, a diferença relativa ficou entre aproximadamente 0,9\% e 4,0\% nas primeiras medições e terminou entre 1,4\% e 1,9\%; portanto, não diminuiu de forma geral com a perda. No MNIST, a perda de H10.4 continua caindo até a época 1.500: de cerca de 2,1 para 0,295--0,557 quando $\eta\le 2$, sem se aproximar de zero. A diferença relativa da Figura~\ref{fig:h105-mnist} passa de 0,158 para 0,064 ($\eta=0{,}5$), de 0,101 para 0,084 ($\eta=1$) e de 0,841 para 0,100 ($\eta=2$) entre o início e o fim; depois da queda inicial, o patamar permanece enquanto a perda segue diminuindo. Para $\eta=4$ a diferença sai de um pico da ordem de $10^{1}$ e termina em 1,05, com perda final 7,73. H10.5 não foi apoiada como regra geral, nem no sintético, onde a perda ficou abaixo de $10^{-3}$, nem no MNIST de 1.500 épocas.
 
 \subsection{Passo do gradiente e referência quadrática}
 
@@ -262,7 +279,7 @@ No MLP sintético, $\lmax(H)$ não se aproximou de $2/\eta$ para $\eta=0{,}5$ e 
 
 \subsection{Reparametrização e sensibilidade à escala}
 
-Os resultados de reescala reproduziram a transformação prevista: o condicionamento de $X^\top X/N$ aumentou de 1,33 para 10.999, e o GD passou de 34 para 236.118 iterações. Newton/IRLS e gradiente natural amortecido convergiram nas quinze combinações; o gradiente natural amortecido manteve quatro iterações para os três fatores testados. Como o termo $\lambda I$ quebra a invariância exata, essa insensibilidade é um resultado empírico para $\lambda=10^{-3}$, não uma identidade teórica. A demonstração numérica da Proposição 10.9 também mostrou erro de invariância próximo à precisão de máquina para Newton e gradiente natural sem amortecimento, contra discrepância de 0,338 para GD.
+Os resultados de reescala reproduziram a transformação prevista: o condicionamento de $X^\top X/N$ aumentou de 1,33 para 10.999, e o GD passou de 34 para 236.118 iterações. Newton/IRLS e gradiente natural amortecido convergiram nas quinze combinações; o gradiente natural amortecido manteve quatro iterações para os três fatores testados, refletindo a eficiência geométrica do gradiente natural \cite{amari1998,martens2020}. Em termos de custo computacional, cada iteração de segunda ordem custou de $0{,}39$ a $1{,}84$~ms (contra $\approx 0{,}06$~ms no GD), mas a redução do número de passos compensou largamente no regime mal condicionado ($0{,}0019$--$0{,}0074$~s contra $14{,}55$~s no fator 100). Como o termo $\lambda I$ quebra a invariância exata, essa insensibilidade é um resultado empírico para $\lambda=10^{-3}$, não uma identidade teórica. A demonstração numérica da Proposição 10.9 também mostrou erro de invariância próximo à precisão de máquina para Newton e gradiente natural sem amortecimento, contra discrepância de 0,338 para GD.
 
 \subsection{Limitações e implicações}
 
@@ -280,9 +297,6 @@ Sob reparametrização linear invertível, Newton e o gradiente natural não amo
 
 \begin{thebibliography}{9}
 
-\bibitem{projeto6}
-PROJETO 6: geometria da perda em aprendizado de máquina: curvatura, informação de Fisher e memorização. Seção 10.4, p. 27--28. Material didático, 2026.
-
 \bibitem{amari1998}
 AMARI, Shun-ichi. Natural gradient works efficiently in learning. \textit{Neural Computation}, v. 10, n. 2, p. 251--276, 1998. DOI: \href{https://doi.org/10.1162/089976698300017746}{10.1162/089976698300017746}.
 
@@ -291,6 +305,9 @@ MARTENS, James. New insights and perspectives on the natural gradient method. \t
 
 \bibitem{pearlmutter1994}
 PEARLMUTTER, Barak A. Fast exact multiplication by the Hessian. \textit{Neural Computation}, v. 6, n. 1, p. 147--160, 1994. DOI: \href{https://doi.org/10.1162/neco.1994.6.1.147}{10.1162/neco.1994.6.1.147}.
+
+\bibitem{projeto6}
+PROJETO 6: geometria da perda em aprendizado de máquina: curvatura, informação de Fisher e memorização. Seção 10.4, p. 27--28. Material didático, 2026.
 
 \end{thebibliography}
 
