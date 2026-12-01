@@ -79,6 +79,10 @@ Para todo vetor $v \in \mathbb{R}^d$, vale $Hv = \left.\frac{d}{dt}\nabla L(\the
 A segunda derivada direcional de $L$ na direção $v$ é $D_v^2 L(\theta) = v^\top H v$, fornecendo a aproximação de Taylor de segunda ordem $L(\theta + tv) = L(\theta) + t\, g\cdot v + \frac{t^2}{2} v^\top H v + o(t^2)$.
 \end{proposition}
 
+\begin{proposition}[Iteração de potências e deslocamento]
+Se $H$ é simétrica, com autovalor dominante em módulo $\lambda_1$ simples, e o vetor inicial $v_0$ tem componente não nula na direção do autovetor correspondente, a iteração $v_{k+1} = Hv_k / \|Hv_k\|$ satisfaz $v_k^\top H v_k \to \lambda_1$, com velocidade governada por $|\lambda_2 / \lambda_1|$. Quando $H$ é indefinida, como numa rede neural, esse $\lambda_1$ é o autovalor de maior módulo e pode não ser o maior algébrico. O deslocamento $H - cI$, com $c$ menor ou igual ao menor autovalor, torna os autovalores não negativos, e o maior autovalor algébrico passa a dominar em módulo.
+\end{proposition}
+
 \begin{proposition}[Estimador de traço de Hutchinson]
 Se $z \in \{-1, +1\}^d$ tem entradas independentes e equiprováveis (distribuição de Rademacher), então $\mathbb{E}[z^\top H z] = \operatorname{tr}(H)$ e $\operatorname{Var}[z^\top H z] = 2\sum_{i\neq j} H_{ij}^2$ \cite{hutchinson1989stochastic}.
 \end{proposition}
@@ -107,7 +111,7 @@ Enquanto o primeiro termo é semidefinido positivo, o segundo depende das segund
 
 O núcleo matemático foi implementado em PyTorch no módulo \texttt{src/hvp.py}, destacando-se a função \texttt{grad\_norm\_and\_trace}, que calcula simultaneamente $\|\nabla \ell_i\|_2$ e o estimador de Hutchinson $\frac{1}{M}\sum_{k=1}^M z_k^\top (\nabla^2 \ell_i z_k)$ reutilizando o mesmo grafo computacional de primeira ordem. No módulo \texttt{src/models.py}, implementou-se \texttt{curvatura\_exata\_logistica} para avaliar de forma vetorizada e exata a perda, a norma do gradiente e o traço da Hessiana na regressão logística binária (incluindo o viés). O material educacional complementar com deduções analíticas e exercícios encontra-se nos cadernos \texttt{notebooks/analise\_6a.ipynb} e \texttt{notebooks/analise\_exploratoria.ipynb}.
 
-A correção numérica foi validada por uma suíte automatizada de $27$ testes unitários (\texttt{pytest -v}), dos quais $10$ cobrem diretamente o núcleo comum e o Subprojeto 6A (\texttt{tests/test\_core.py}, \texttt{tests/test\_hutchinson.py} e \texttt{tests/test\_hvp.py}), confrontando as fórmulas fechadas das Proposições 4 e 5, o produto Hessiana-vetor (Prop. 1), a derivada direcional de segunda ordem (Prop. 2), a estimação do maior autovalor algébrico com deslocamento $H - cI$ via Lanczos (motivada pela indefinição discutida na Prop. 10.3 da especificação) e a variância do estimador de Hutchinson (Prop. 3) contra matrizes Hessianas exatas obtidas por diferenciação automática e diferenças finitas centrais.
+A correção numérica foi validada por uma suíte automatizada de $27$ testes unitários (\texttt{pytest -v}), dos quais $10$ cobrem diretamente o núcleo comum e o Subprojeto 6A (\texttt{tests/test\_core.py}, \texttt{tests/test\_hutchinson.py} e \texttt{tests/test\_hvp.py}), confrontando as fórmulas fechadas das Proposições 5 e 6, o produto Hessiana-vetor (Prop. 1), a derivada direcional de segunda ordem (Prop. 2), o maior autovalor algébrico com deslocamento $H - cI$ (Prop. 3), estimado por Lanczos, e a variância do estimador de Hutchinson (Prop. 4) contra matrizes Hessianas exatas obtidas por diferenciação automática e diferenças finitas centrais.
 
 \subsection{Delineamento Experimental}
 
@@ -157,7 +161,7 @@ MLP & 40\% & $11{,}79$ ($14{,}0$) & $11{,}70$ ($14{,}0$) & $0{,}5014$ & $0{,}193
 \toprule
 Modelo & $\rho$ & Método & Treino (s) & Avaliação (s) & Custo/ex. (ms) \\
 \midrule
-LogReg & 0\% / 20\% / 40\% & Exato (Prop. 4) & $3{,}05$--$4{,}36$ & $0{,}037$--$0{,}046$ & $0{,}0018$--$0{,}0022$ \\
+LogReg & 0\% / 20\% / 40\% & Exato (Prop. 5) & $3{,}05$--$4{,}36$ & $0{,}037$--$0{,}046$ & $0{,}0018$--$0{,}0022$ \\
 MLP & 0\% / 20\% / 40\% & Hutchinson ($M=10$) & $5{,}79$--$6{,}67$ & $803{,}15$--$909{,}89$ & $38{,}25$--$43{,}33$ \\
 \bottomrule
 \end{tabular}
@@ -196,7 +200,7 @@ Os resultados empíricos permitem confrontar diretamente as três hipóteses for
 
 Dois mecanismos matemáticos explicam esse comportamento:
 \begin{enumerate}
-    \item \textbf{Simetria de $\phi(m)$ vs. monotonicidade de $\ell_i$:} pela Proposição 4, $\operatorname{tr}\nabla^2\ell_i \propto \sigma(m)\sigma(-m)$ é simétrico em torno de $m=0$ e decai para zero tanto para $m \to +\infty$ quanto para $m \to -\infty$. Exemplos ruidosos passam grande parte do treino com margem fortemente negativa ($m \ll 0$), acumulando menor curvatura que exemplos limpos próximos à fronteira, enquanto a perda $\ell_i = \ln(1+e^{-m})$ é estritamente decrescente em $m$ e atribui escores altos de forma direta aos ruidosos.
+    \item \textbf{Simetria de $\phi(m)$ vs. monotonicidade de $\ell_i$:} pela Proposição 5, $\operatorname{tr}\nabla^2\ell_i \propto \sigma(m)\sigma(-m)$ é simétrico em torno de $m=0$ e decai para zero tanto para $m \to +\infty$ quanto para $m \to -\infty$. Exemplos ruidosos passam grande parte do treino com margem fortemente negativa ($m \ll 0$), acumulando menor curvatura que exemplos limpos próximos à fronteira, enquanto a perda $\ell_i = \ln(1+e^{-m})$ é estritamente decrescente em $m$ e atribui escores altos de forma direta aos ruidosos.
     \item \textbf{Curvatura negativa no MLP:} pela decomposição de Gauss-Newton (Equação 2), o termo $\sum_k (\partial \phi / \partial z_k)\nabla^2 z_k$ torna a Hessiana indefinida. Na Figura~\ref{fig:traj_mlp}, exemplos ruidosos apresentam traço médio fortemente negativo nas primeiras épocas antes de serem memorizados, o que reduz a integral com sinal $\mathrm{AUC}_{\text{curv}}$ e produz $\mathrm{AUROC}(\mathrm{AUC}_{\text{curv}}) = 0{,}1812$ ($\rho=20\%$) e $0{,}1931$ ($\rho=40\%$), indicando forte correlação inversa com o ruído.
 \end{enumerate}
 
