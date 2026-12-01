@@ -11,30 +11,34 @@ Investigar a geometria local da função de perda (gradiente, derivadas direcion
 - `figures/`: Figuras geradas automaticamente pelos scripts.
 
 ## Instalação
-    pip install torch torchvision numpy pandas scikit-learn matplotlib pytest
+As dependências estão em `pyproject.toml`. Na raiz do repositório:
 
-## Reprodução (Comando Único)
-    pytest -v && python experiments/exp_6a.py
+    uv sync
+
+## Reprodução do Subprojeto 6A
+    uv run pytest -v && uv run python experiments/exp_6a.py
 
 ## Experimentos do Subprojeto 6B
 
 Execute da raiz do repositório, após instalar as dependências:
 
-    python -m experiments.b2_lambda_max
-    python -m experiments.b2_fisher
-    python -m experiments.b2_reescala
+    uv run python -m experiments.b2_lambda_max --measure-schedule h104-sintetico
+    uv run python -m experiments.b2_fisher --measure-every 10
+    uv run python -m experiments.b2_reescala
 
 Para repetir o protocolo MNIST do plano (mesmas 5 mil imagens entre sementes,
 5 sementes, 4 taxas e 1.500 épocas; requer o download inicial via `torchvision`):
 
-    python -m experiments.b2_lambda_max --dataset mnist --epochs 1500
-    python -m experiments.b2_fisher --dataset mnist --epochs 1500 --measure-every 1
+    uv run python -m experiments.b2_lambda_max --dataset mnist --epochs 1500
+    uv run python -m experiments.b2_fisher --dataset mnist --epochs 1500 --measure-every 1
 
 Os dois primeiros scripts usam MLP com `tanh`, lote completo, cinco sementes,
 20% de rótulos efetivamente corrompidos e quatro taxas de aprendizado em escala
 logarítmica. Com MNIST, as imagens são fixas entre sementes, enquanto a corrupção
-dos rótulos e a inicialização do modelo variam por semente. As estimativas
-espectrais são registradas a cada época; os vetores são inicializados com 20
+dos rótulos e a inicialização do modelo variam por semente. Nos arquivos
+sintéticos, H10.4 usa a grade `h104-sintetico` (250 medições) e H10.5 mede a
+cada 10 épocas; sem esses argumentos, os scripts medem toda época. No MNIST,
+as estimativas espectrais são registradas a cada época. Os vetores são inicializados com 20
 passos e atualizados com duas iterações quentes por época para Lanczos e potência.
 O experimento de reescala
 usa regressão logística sintética com fatores 1, 10 e 100 e compara GD,

@@ -13,6 +13,20 @@ def directional_second_derivative(loss_fn, params, v):
     return sum((vi * hvi).sum() for vi, hvi in zip(v, Hv)).item()
 
 
+def vetor_espectral(params, seed, salt=0):
+    """Vetor inicial do espectro, fixado pela semente do experimento.
+
+    Não usa o gerador global: a inicialização do modelo pode consumir números
+    aleatórios sem mudar este vetor. `salt` 0 é a Hessiana e 1 é a Fisher.
+    """
+    gerador = torch.Generator(device="cpu")
+    gerador.manual_seed((int(seed) + 1) * 1_000_003 + int(salt))
+    return [
+        torch.randn(tuple(p.shape), dtype=p.dtype, device="cpu", generator=gerador).to(p.device)
+        for p in params
+    ]
+
+
 def lambda_max(loss_fn, params, iters=20, v=None, shift=0.0, tol=1e-7):
     """Maior autovalor algébrico via Lanczos matrix-free.
 

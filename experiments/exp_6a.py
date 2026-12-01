@@ -1,5 +1,4 @@
 import argparse
-import json
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
@@ -17,6 +16,7 @@ from sklearn.metrics import roc_auc_score
 from torch.utils.data import DataLoader, TensorDataset
 from torchvision import datasets
 
+from experiments.checkpoint import atomic_json, atomic_pickle, load_pickle
 from src.hvp import grad_norm_and_trace
 from src.models import (
     MLP,
@@ -356,7 +356,12 @@ def plotar_trajetorias(resultados_modelo: list, titulo_modelo: str, caminho_said
     axes[0, 0].set_ylabel(r"Traço $\mathrm{tr}(\nabla^2 \ell_i)$")
     axes[1, 0].set_ylabel(r"Norma do gradiente $\|\nabla \ell_i\|_2$")
     fig.suptitle(f"Trajetória da Curvatura e Gradiente Individual — {titulo_modelo}", fontsize=13)
-    fig.tight_layout()
+    fig.text(
+        0.5, 0.005,
+        "Faixa: ±0,5 desvio-padrão entre os exemplos monitorados.",
+        ha="center", va="bottom", fontsize=10,
+    )
+    fig.tight_layout(rect=(0, 0.03, 1, 1))
     fig.savefig(caminho_saida, dpi=160)
     plt.close(fig)
 
@@ -384,17 +389,34 @@ def plotar_auroc(todos_resultados: list, caminho_saida: Path):
     ax.set_title("Subprojeto 6A — Comparativo de AUROC (Hipóteses 10.2 e 10.3)")
     ax.set_xticks(x)
     ax.set_xticklabels(labels)
-    ax.set_ylim(0.2, 1.02)
+    ax.set_ylim(0.0, 1.05)
     ax.grid(True, axis="y", alpha=0.3)
-    ax.legend(loc="best")
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.22), ncol=2, frameon=False)
 
     fig.tight_layout()
+    fig.subplots_adjust(bottom=0.28)
     fig.savefig(caminho_saida, dpi=160)
     plt.close(fig)
 
 
+def _caminho_tarefa(kwargs: dict) -> Path:
+    rho = f"{float(kwargs['noise_rate']):g}".replace(".", "p")
+    nome = (
+        f"{kwargs['nome_modelo']}_rho{rho}_ep{int(kwargs['epochs'])}"
+        f"_bs{int(kwargs['batch_size'])}_k{int(kwargs['k_mon'])}"
+        f"_m{int(kwargs['num_vectors'])}_seed{int(kwargs['seed'])}.pkl"
+    )
+    return ROOT / "experiments" / "results" / "checkpoints" / "exp_6a" / nome
+
+
 def _executar_tarefa(kwargs: dict):
-    return treinar_cenario(**kwargs)
+    caminho = _caminho_tarefa(kwargs)
+    salvo = load_pickle(caminho)
+    if salvo and salvo.get("complete"):
+        return salvo["result"]
+    resultado = treinar_cenario(**kwargs)
+    atomic_pickle(caminho, {"complete": True, "result": resultado})
+    return resultado
 
 
 def main():
@@ -432,6 +454,9 @@ def main():
     else:
         todos_resultados = [_executar_tarefa(t) for t in tarefas]
 
+    out_json = ROOT / "experiments" / "resultados_6a.json"
+    atomic_json(out_json, todos_resultados)
+
     for cod_modelo, nome_legivel in modelos:
         res_modelo = [r for r in todos_resultados if r["modelo"] == cod_modelo]
         for res in res_modelo:
@@ -460,13 +485,13 @@ def main():
                     f"ΔAUROC={res['delta_auroc']:+.4f}"
                 )
 
-        plotar_trajetorias(res_modelo, nome_legivel, fig_dir / f"a2_trajetorias_{cod_modelo}.png")
-
-    plotar_auroc(todos_resultados, fig_dir / "a2_auroc_6a.png")
-
-    out_json = ROOT / "experiments" / "resultados_6a.json"
-    with open(out_json, "w", encoding="utf-8") as f:
-        json.dump(todos_resultados, f, ensure_ascii=False, indent=2)
+    try:
+        for cod_modelo, nome_legivel in modelos:
+            res_modelo = [r for r in todos_resultados if r["modelo"] == cod_modelo]
+            plotar_trajetorias(res_modelo, nome_legivel, fig_dir / f"a2_trajetorias_{cod_modelo}.png")
+        plotar_auroc(todos_resultados, fig_dir / "a2_auroc_6a.png")
+    except Exception as exc:
+        print(f"figura não gravada ({exc}); os números estão em {out_json}", flush=True)
 
     print(f"\nConcluído! Figuras salvas em {fig_dir} e resumo em {out_json}.")
 
