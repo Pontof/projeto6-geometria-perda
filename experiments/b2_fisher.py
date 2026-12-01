@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 import torch, torch.nn as nn
 import matplotlib.pyplot as plt
+from matplotlib.ticker import LogFormatterMathtext, NullFormatter
 from src.hvp import lambda_max, vetor_espectral
 from src.fisher import lambda_max_fisher
 from experiments.checkpoint import (
@@ -31,6 +32,27 @@ def _clonar_vetor(vetor):
     if vetor is None:
         return None
     return [tensor.detach().cpu().clone() for tensor in vetor]
+
+
+def salvar_dif_vs_perda(todos, etas, caminho):
+    """Diferença relativa contra a perda. Só as décadas do eixo x são rotuladas:
+    em faixas estreitas o formatador logarítmico também rotula 2×, 3× e 6×, e
+    esses textos se sobrepõem no painel de η = 4."""
+    fig, axs = plt.subplots(1, len(etas), figsize=(14, 3.8), sharey=True, squeeze=False)
+    for ax, eta in zip(axs[0], etas):
+        for H, F, P, *_ in todos[eta]:
+            rel = np.abs(H - F) / np.maximum(np.abs(H), np.finfo(float).eps)
+            valid = np.isfinite(P) & (P > 0) & np.isfinite(rel) & (rel > 0)
+            ax.loglog(P[valid], rel[valid], alpha=0.4)
+        ax.invert_xaxis()
+        ax.xaxis.set_major_formatter(LogFormatterMathtext(base=10))
+        ax.xaxis.set_minor_formatter(NullFormatter())
+        ax.set_title(f"η = {eta}")
+        ax.set_xlabel("perda de treino (diminui →)")
+    axs[0, 0].set_ylabel("|λH − λF| / |λH|")
+    fig.tight_layout()
+    fig.savefig(caminho, dpi=150)
+    plt.close(fig)
 
 
 def _resultado(lH, lF, perda, divergiu, t_step, t_spectrum):
@@ -225,17 +247,6 @@ if __name__ == "__main__":
         plt.tight_layout()
         plt.savefig(f"figures/b2_h105_hessiana_fisher{suffix}.png", dpi=150)
 
-        fig2, axs = plt.subplots(1, len(ETAS), figsize=(14, 3.8), sharey=True, squeeze=False)
-        for ax, eta in zip(axs[0], ETAS):
-            for H, F, P, *_ in todos[eta]:
-                rel = np.abs(H - F) / np.maximum(np.abs(H), np.finfo(float).eps)
-                valid = np.isfinite(P) & (P > 0) & np.isfinite(rel)
-                ax.loglog(P[valid], rel[valid], alpha=0.4)
-            ax.invert_xaxis()
-            ax.set_title(f"η = {eta}")
-            ax.set_xlabel("perda de treino (diminui →)")
-        axs[0, 0].set_ylabel("|λH − λF| / |λH|")
-        plt.tight_layout()
-        plt.savefig(f"figures/b2_h105_dif_vs_perda{suffix}.png", dpi=150)
+        salvar_dif_vs_perda(todos, ETAS, f"figures/b2_h105_dif_vs_perda{suffix}.png")
     except Exception as exc:
         print(f"figura não gravada ({exc}); os números estão em {npz_path}", flush=True)
