@@ -36,7 +36,7 @@
 \maketitle
 
 \begin{abstract}
-Este trabalho investiga como os espectros da Hessiana e da informação de Fisher se relacionam durante o treinamento de classificadores, como a curvatura observada se compara ao limite local $2/\eta$ do gradiente descendente e como métodos de segunda ordem respondem à reparametrização linear. Verificamos analiticamente e por diferenciação automática que, na regressão logística binária, a Hessiana coincide com a Fisher do modelo; em uma rede \textit{softmax} com uma camada oculta, a Hessiana se decompõe em um termo de Gauss--Newton positivo semidefinido e um resíduo que pode torná-la indefinida. Em dados sintéticos, treinamos um MLP em lote completo por 1.500 épocas, com cinco sementes e quatro taxas de aprendizado. A diferença relativa entre os maiores autovalores de Hessiana e Fisher permaneceu em platô ou aumentou em três das quatro taxas. A reescala de uma entrada elevou as iterações médias do gradiente descendente de 34 para 236.118, enquanto Newton sem amortecimento convergiu em quatro passos em todas as configurações. Também avaliamos um subconjunto aleatório de 5.000 imagens MNIST por 300 épocas, com cinco sementes e as quatro taxas; os resultados não exibiram saturação geral em $2/\eta$ e mostraram perda ainda elevada para a maior taxa. A execução MNIST foi limitada a 300 épocas e, portanto, é exploratória em relação ao horizonte de 1.500 épocas previsto.
+Este trabalho investiga como os espectros da Hessiana e da informação de Fisher se relacionam durante o treinamento de classificadores, como a curvatura observada se compara ao limite local $2/\eta$ do gradiente descendente e como métodos de segunda ordem respondem à reparametrização linear. Verificamos analiticamente e por diferenciação automática que, na regressão logística binária, a Hessiana coincide com a Fisher do modelo; em uma rede \textit{softmax} com uma camada oculta, a Hessiana se decompõe em um termo de Gauss--Newton positivo semidefinido e um resíduo que pode torná-la indefinida. Em dados sintéticos, treinamos um MLP em lote completo por 1.500 épocas, com cinco sementes e quatro taxas de aprendizado. A diferença relativa entre os maiores autovalores de Hessiana e Fisher permaneceu em platô ou aumentou em três das quatro taxas. A reescala de uma entrada elevou as iterações médias do gradiente descendente de 34 para 236.118, enquanto Newton sem amortecimento convergiu em quatro passos em todas as configurações. No subconjunto fixo de 5.000 imagens MNIST, o mesmo protocolo foi executado por 1.500 épocas, com espectro em toda época. O pico de $\lmax(H)$ ultrapassou $2/\eta$ nas quatro taxas, sem divergência numérica; a perda final ficou entre 0,295 e 0,557 para $\eta\le 2$ e em 7,73 para $\eta=4$. A diferença relativa entre $\lmax(H)$ e $\lmax(F)$ não acompanhou essa queda da perda: estacionou em torno de 6\% a 8\% para $\eta=0{,}5$ e 1, caiu de cerca de 0,84 para cerca de 0,10 e depois estacionou para $\eta=2$, e permaneceu da ordem de 1 para $\eta=4$ depois de um pico inicial.
 
 \medskip
 \noindent\textbf{Palavras-chave:} Hessiana; informação de Fisher; Gauss--Newton; gradiente natural; invariância à parametrização.
@@ -86,7 +86,7 @@ A igualdade logística, a decomposição em rede pequena e as transformações d
 
 \subsection{Experimentos espectrais H10.4 e H10.5}
 
-Nos experimentos sintéticos, cada semente gerou $N=500$ observações com $D=20$ entradas e três classes; 20\% dos rótulos foram substituídos por uma classe diferente. O modelo foi um MLP $20\to32\to3$, com uma camada \textit{tanh}, entropia cruzada e gradiente descendente em lote completo. Foram usadas cinco sementes (0--4), taxas $\eta\in\{0{,}5,1,2,4\}$, 1.500 épocas e precisão \texttt{float64}. H10.4 e H10.5 registraram as estimativas espectrais em todas as épocas.
+Nos experimentos sintéticos, cada semente gerou $N=500$ observações com $D=20$ entradas e três classes; 20\% dos rótulos foram substituídos por uma classe diferente. O modelo foi um MLP $20\to32\to3$, com uma camada \textit{tanh}, entropia cruzada e gradiente descendente em lote completo. Foram usadas cinco sementes (0--4), taxas $\eta\in\{0{,}5,1,2,4\}$, 1.500 épocas e precisão \texttt{float64}. O arquivo sintético de H10.4 contém 250 medições entre as épocas 1 e 1.500; o de H10.5, uma medição a cada 10 épocas. No MNIST, as duas hipóteses registram uma estimativa por época.
 
 Em ambos os experimentos espectrais, uma execução foi marcada como divergente se a perda se tornasse não finita ou excedesse $10^6$. Esse é um critério operacional do código; uma perda finita alta indica otimização ruim, mas não é classificada automaticamente como divergência.
 
@@ -106,7 +106,7 @@ Os experimentos sintéticos de espectro e reescala foram executados pelos seguin
     \item \texttt{python -m experiments.b2\_fisher};
     \item \texttt{python -m experiments.b2\_reescala}.
 \end{itemize}
-A execução MNIST comparativa foi reproduzida com \texttt{--dataset mnist --epochs 300}, usando os parâmetros de medição registrados no README. Os arquivos compactados por semente estão em \texttt{experiments/results/}; as figuras estão em \texttt{figures/}. As execuções utilizaram CPU e uma thread nos scripts espectrais. O download do MNIST foi feito por \texttt{torchvision}.
+A execução MNIST foi reproduzida com \texttt{--dataset mnist --epochs 1500} e, para H10.5, \texttt{--measure-every 1}. Os arquivos compactados estão em \texttt{experiments/results/}; as figuras estão em \texttt{figures/}. As execuções utilizaram CPU e uma thread nos scripts espectrais. O download do MNIST foi feito por \texttt{torchvision}.
 
 \section{Resultados}
 
@@ -225,21 +225,23 @@ $\eta$ & $2/\eta$ & Pico médio [mín.--máx.] & $\lmax(H)$ na época 1.500 & Pe
 
 \begin{table}[H]
 \centering
-\caption{H10.5 no MNIST: diferença relativa média nas cinco primeiras e nas cinco últimas épocas.}
+\caption{H10.5 no MNIST: diferença relativa média nas épocas 1--20 e nas épocas 1.481--1.500.}
 \label{tab:h105-mnist}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{@{}rrrr@{}}
 \toprule
-$\eta$ & Diferença: início & Diferença: fim & Perda média: época 1 / época 1.500 \\
+$\eta$ & Diferença: épocas 1--20 & Diferença: épocas 1.481--1.500 & Perda média: época 1 / época 1.500 \\
 \midrule
-0,5 & 0,05031 & 0,04933 & 1,2237 / 0,9915 \\
-1 & 0,06064 & 0,07040 & 1,1861 / 0,9162 \\
-2 & 0,01693 & 0,03482 & 1,9153 / 1,0197 \\
-4 & 0,45004 & 0,12316 & 31,6627 / 13,2891 \\
+0,5 & 0,158 & 0,064 & 2,206 / 0,506 \\
+1 & 0,101 & 0,084 & 2,124 / 0,295 \\
+2 & 0,841 & 0,100 & 2,020 / 0,557 \\
+4 & 37,4 & 1,05 & 1,945 / 7,73 \\
 \bottomrule
 \end{tabular}
 }
 \end{table}
+
+Para $\eta=4$, o valor inicial é um pico estreito: por volta da época 20 a diferença chega a cerca de 80 e, da época 100 em diante, permanece entre cerca de 1 e 5. Nas outras taxas, o fim do treino é um patamar, não uma queda continuada.
 
 \begin{figure}[H]
     \centering
@@ -252,7 +254,7 @@ $\eta$ & Diferença: início & Diferença: fim & Perda média: época 1 / época
 
 \subsection{Relação entre Hessiana e Fisher durante o treino}
 
-Na regressão logística, $H=F_{\mathrm{modelo}}$ exatamente, em concordância com a Proposição 10.7. No MLP, a proximidade observada entre os autovalores não implica identidade: a Equação~\ref{eq:gn} contém o resíduo de curvatura dos logits. No sintético, a diferença relativa ficou entre aproximadamente 0,9\% e 4,0\% nas primeiras medições e terminou entre 1,4\% e 1,9\%; portanto, não diminuiu de forma geral com a perda. No MNIST, em 300 épocas, a diferença diminuiu para $\eta=4$, mas permaneceu em 12,3\%; nas demais taxas permaneceu próxima ou aumentou. Assim, H10.5 não foi apoiada como regra geral, nem mesmo quando a perda sintética ficou abaixo de $10^{-3}$.
+Na regressão logística, $H=F_{\mathrm{modelo}}$ exatamente, em concordância com a Proposição 10.7. No MLP, a proximidade observada entre os autovalores não implica identidade: a Equação~\ref{eq:gn} contém o resíduo de curvatura dos logits. No sintético, a diferença relativa ficou entre aproximadamente 0,9\% e 4,0\% nas primeiras medições e terminou entre 1,4\% e 1,9\%; portanto, não diminuiu de forma geral com a perda. No MNIST, a perda de H10.4 continua caindo até a época 1.500: de cerca de 2,1 para 0,295--0,557 quando $\eta\le 2$, sem se aproximar de zero. A diferença relativa da Figura~\ref{fig:h105-mnist} passa de 0,158 para 0,064 ($\eta=0{,}5$), de 0,101 para 0,084 ($\eta=1$) e de 0,841 para 0,100 ($\eta=2$) entre o início e o fim; depois da queda inicial, o patamar permanece enquanto a perda segue diminuindo. Para $\eta=4$ a diferença sai de um pico da ordem de $10^{1}$ e termina em 1,05, com perda final 7,73. H10.5 não foi apoiada como regra geral, nem no sintético, onde a perda ficou abaixo de $10^{-3}$, nem no MNIST de 1.500 épocas.
 
 \subsection{Passo do gradiente e referência quadrática}
 
@@ -264,13 +266,13 @@ Os resultados de reescala reproduziram a transformação prevista: o condicionam
 
 \subsection{Limitações e implicações}
 
-O protocolo MNIST usa as cinco sementes, o subconjunto comum de 5.000 imagens e as quatro taxas especificados; o horizonte adotado neste estudo foi de 1.500 épocas. A maior taxa e os resultados finais são discutidos a partir dos dados completos. Os conjuntos são de treino e não medem generalização. As estimativas espectrais usam 20 iterações na inicialização e duas atualizações quentes por época, sem intervalo de erro; essa aproximação iterativa é uma limitação da precisão espectral. Os tempos são dependentes do hardware e da implementação.
+O protocolo MNIST usa as cinco sementes, o subconjunto comum de 5.000 imagens e as quatro taxas especificados; o horizonte adotado neste estudo foi de 1.500 épocas. Os conjuntos são de treino e não medem generalização. As estimativas espectrais usam 20 iterações na inicialização e duas atualizações quentes por época, sem intervalo de erro; essa aproximação iterativa é uma limitação da precisão espectral. Os tempos são dependentes do hardware e da implementação.
 
 Como continuação, convém comparar as estimativas quentes com Lanczos de maior dimensão em épocas selecionadas e avaliar outras escolhas de amortecimento. Embora o método amortecido esteja incluído no plano e no experimento, $F+\lambda I$ não preserva a invariância linear exata.
 
 \section{Conclusões}
 
-Respondendo à pergunta do Subprojeto 6B: na regressão logística binária, Hessiana e Fisher do modelo coincidem; em redes não lineares, seus maiores autovalores podem ser próximos, mas a proximidade não converge consistentemente durante o treinamento porque a Hessiana inclui curvatura dos logits. A comparação com $2/\eta$ foi apenas parcialmente consistente no sintético e não descreveu a dinâmica MNIST de 300 épocas como um limite de saturação ou divergência global.
+Respondendo à pergunta do Subprojeto 6B: na regressão logística binária, Hessiana e Fisher do modelo coincidem; em redes não lineares, seus maiores autovalores podem ser próximos, mas a proximidade não converge consistentemente durante o treinamento porque a Hessiana inclui curvatura dos logits. A comparação com $2/\eta$ foi apenas parcialmente consistente no sintético e não descreveu a dinâmica MNIST de 1.500 épocas como um limite de saturação ou divergência global. A diferença entre $\lmax(H)$ e $\lmax(F)$ tampouco diminuiu junto com a perda ao longo de todo esse horizonte.
 
 Sob reparametrização linear invertível, Newton e o gradiente natural não amortecidos preservaram o passo em coordenadas originais; o gradiente descendente não. Na reescala sintética, o GD exigiu de 34 a 236.118 iterações, enquanto o gradiente natural amortecido convergiu em quatro passos nas quinze configurações. A evidência apoia empiricamente H10.6 para o amortecimento testado, embora não implique invariância exata para $F+\lambda I$. O artigo apresenta demonstrações das Proposições 10.7--10.9 e distingue os resultados experimentais das limitações de aproximação espectral.
 
