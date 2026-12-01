@@ -11,24 +11,26 @@ Investigar a geometria local da função de perda (gradiente, derivadas direcion
 - `figures/`: Figuras geradas automaticamente pelos scripts.
 
 ## Instalação
-    pip install torch torchvision numpy pandas scikit-learn matplotlib pytest
+As dependências estão em `pyproject.toml`. Na raiz do repositório:
+
+    uv sync
 
 ## Reprodução (Comando Único)
-    pytest -v && python experiments/exp_6a.py
+    uv run pytest -v && uv run python experiments/exp_6a.py
 
 ## Experimentos do Subprojeto 6B
 
 Execute da raiz do repositório, após instalar as dependências:
 
-    python -m experiments.b2_lambda_max
-    python -m experiments.b2_fisher
-    python -m experiments.b2_reescala
+    uv run python -m experiments.b2_lambda_max
+    uv run python -m experiments.b2_fisher
+    uv run python -m experiments.b2_reescala
 
 Para repetir o protocolo MNIST do plano (mesmas 5 mil imagens entre sementes,
 5 sementes, 4 taxas e 1.500 épocas; requer o download inicial via `torchvision`):
 
-    python -m experiments.b2_lambda_max --dataset mnist --epochs 1500
-    python -m experiments.b2_fisher --dataset mnist --epochs 1500 --measure-every 1
+    uv run python -m experiments.b2_lambda_max --dataset mnist --epochs 1500
+    uv run python -m experiments.b2_fisher --dataset mnist --epochs 1500 --measure-every 1
 
 Os dois primeiros scripts usam MLP com `tanh`, lote completo, cinco sementes,
 20% de rótulos efetivamente corrompidos e quatro taxas de aprendizado em escala
