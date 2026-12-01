@@ -36,7 +36,7 @@
 \maketitle
 
 \begin{abstract}
-Este trabalho investiga como os espectros da Hessiana e da informação de Fisher se relacionam durante o treinamento de classificadores, como a curvatura observada se compara ao limite local $2/\eta$ do gradiente descendente e como métodos de segunda ordem respondem à reparametrização linear. Verificamos analiticamente e por diferenciação automática que, na regressão logística binária, a Hessiana coincide com a Fisher do modelo; em uma rede \textit{softmax} com uma camada oculta, a Hessiana se decompõe em um termo de Gauss--Newton positivo semidefinido e um resíduo que pode torná-la indefinida. Treinamos um MLP em lote completo por 1.500 épocas, com cinco sementes e quatro taxas ($\eta\in\{0{,}5,1,2,4\}$), em dados sintéticos e em 5.000 imagens fixas do MNIST. Nos sintéticos, a diferença relativa entre $\lmax(H)$ e $\lmax(F)$ permaneceu em platô ou cresceu em três das quatro taxas. No MNIST, $\lmax(H)$ ultrapassou $2/\eta$ nas quatro taxas sem divergência numérica (perda final de 0,295--0,557 para $\eta\le 2$ e 7,73 para $\eta=4$), enquanto a diferença relativa estacionou em 6\%--10\% para $\eta\le 2$ e na ordem de 1 para $\eta=4$. Sob reescala de uma entrada (fatores 1, 10 e 100), o gradiente descendente saltou de 34 para 236.118 iterações (0,062--0,068~ms/iteração; até 14,55~s), ao passo que Newton e o gradiente natural amortecido ($F+10^{-3}I$) convergiram em quatro passos (0,39--1,84~ms/iteração) em todas as configurações.
+Este trabalho investiga como os espectros da Hessiana e da informação de Fisher se relacionam durante o treinamento de classificadores, como a curvatura observada se compara ao limite local $2/\eta$ do gradiente descendente e como métodos de segunda ordem respondem à reparametrização linear. Verificamos analiticamente e por diferenciação automática que, na regressão logística binária, a Hessiana coincide com a Fisher do modelo; em uma rede \textit{softmax} com uma camada oculta, a Hessiana se decompõe em um termo de Gauss--Newton positivo semidefinido e um resíduo que pode torná-la indefinida. Treinamos um MLP em lote completo por 1.500 épocas, com cinco sementes e quatro taxas ($\eta\in\{0{,}5,1,2,4\}$), em dados sintéticos e em 5.000 imagens fixas do MNIST. Nos sintéticos, a diferença relativa entre $\lmax(H)$ e $\lmax(F)$ permaneceu em platô ou cresceu em três das quatro taxas. No MNIST, $\lmax(H)$ ultrapassou $2/\eta$ nas quatro taxas sem divergência numérica (perda final de 0,295--0,557 para $\eta\le 2$ e 7,73 para $\eta=4$), enquanto a diferença relativa estacionou entre 7\% e 10\% para $\eta\le 2$ e com mediana 0,34 (média 2,16) para $\eta=4$. Sob reescala de uma entrada (fatores 1, 10 e 100), o gradiente descendente saltou de 34 para 236.118 iterações (0,062--0,068~ms/iteração; até 14,55~s), ao passo que Newton e o gradiente natural amortecido ($F+10^{-3}I$) convergiram em quatro passos (0,39--1,84~ms/iteração) em todas as configurações.
 \end{abstract}
 
 \medskip
@@ -187,7 +187,7 @@ Fator & $\kappa$ médio & GD: iterações [mín.--máx.] & GD conv. & Newton & N
 }
 \end{table}
 
-A Tabela~\ref{tab:custo-h106} apresenta o custo computacional por iteração e o tempo total até a tolerância na reescala: embora cada passo dos métodos de segunda ordem custe cerca de $6\times$ a $30\times$ mais que um passo de GD em $D=5$, o número fixo de 4 passos torna o tempo total ordens de grandeza menor no fator 100. Nos experimentos espectrais do MLP, o custo médio por época de treino e por medição espectral foi de $0{,}78$--$0{,}85$~ms e $59{,}8$--$64{,}9$~ms em H10.4 sintético, $0{,}88$--$0{,}91$~ms e $123{,}6$--$129{,}5$~ms em H10.5 sintético, e $30{,}6$--$39{,}0$~ms e $133{,}6$--$167{,}4$~ms em H10.4 no MNIST (5.000 exemplos).
+A Tabela~\ref{tab:custo-h106} apresenta o custo computacional por iteração e o tempo total até a tolerância na reescala: embora cada passo dos métodos de segunda ordem custe cerca de $6\times$ a $30\times$ mais que um passo de GD em $D=5$, o número fixo de 4 passos torna o tempo total ordens de grandeza menor no fator 100. Nos experimentos espectrais do MLP, o custo médio por época de treino e por medição espectral foi de $0{,}78$--$0{,}85$~ms e $59{,}8$--$64{,}9$~ms em H10.4 sintético, $0{,}88$--$0{,}91$~ms e $123{,}6$--$129{,}5$~ms em H10.5 sintético, $30{,}6$--$39{,}0$~ms e $133{,}6$--$167{,}4$~ms em H10.4 no MNIST, e $18{,}65$--$18{,}72$~ms e $197{,}3$--$198{,}6$~ms em H10.5 no MNIST (5.000 exemplos).
 
 \begin{table}[H]
 \centering
@@ -242,23 +242,23 @@ $\eta$ & $2/\eta$ & Pico médio [mín.--máx.] & $\lmax(H)$ na época 1.500 & Pe
 
 \begin{table}[H]
 \centering
-\caption{H10.5 no MNIST: diferença relativa média nas épocas 1--20 e nas épocas 1.481--1.500.}
+\caption{H10.5 no MNIST: diferença relativa média (e mediana para $\eta=4$) nas épocas 1--20 e nas épocas 1.481--1.500.}
 \label{tab:h105-mnist}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{@{}rrrr@{}}
 \toprule
 $\eta$ & Diferença: épocas 1--20 & Diferença: épocas 1.481--1.500 & Perda média: época 1 / época 1.500 \\
 \midrule
-0,5 & 0,158 & 0,064 & 2,206 / 0,506 \\
-1 & 0,101 & 0,084 & 2,124 / 0,295 \\
-2 & 0,841 & 0,100 & 2,020 / 0,557 \\
-4 & 37,4 & 1,05 & 1,945 / 7,73 \\
+0,5 & 0,175 & 0,074 & 2,206 / 0,506 \\
+1 & 0,117 & 0,091 & 2,124 / 0,295 \\
+2 & 1,203 & 0,104 & 2,020 / 0,557 \\
+4 & 1.473 (med. 0,792) & 2,16 (med. 0,336) & 1,945 / 7,73 \\
 \bottomrule
 \end{tabular}
 }
 \end{table}
 
-Para $\eta=4$, o valor inicial é um pico estreito: por volta da época 20 a diferença chega a cerca de 80 e, da época 100 em diante, permanece entre cerca de 1 e 5. Nas outras taxas, o fim do treino é um patamar, não uma queda continuada.
+Para $\eta=4$, $\lmax(H)$ atravessa valores próximos de zero em épocas iniciais e intermediárias (mínimo $|\lmax(H)| \approx 1{,}55\times 10^{-5}$ nas épocas 1--20, elevando a média da razão $|\lmax(H)-\lmax(F)|/|\lmax(H)|$); da época 100 em diante, a mediana estabiliza em $0{,}39$ (faixa interdecil $0{,}038$--$3{,}10$). Nas outras taxas, o fim do treino também forma um patamar, sem queda continuada até zero.
 
 \begin{figure}[H]
     \centering
@@ -271,7 +271,7 @@ Para $\eta=4$, o valor inicial é um pico estreito: por volta da época 20 a dif
 
 \subsection{Relação entre Hessiana e Fisher durante o treino}
 
-Na regressão logística, $H=F_{\mathrm{modelo}}$ exatamente, em concordância com a Proposição 10.7. No MLP, a proximidade observada entre os autovalores não implica identidade: a Equação~\ref{eq:gn} contém o resíduo de curvatura dos logits \cite{martens2020}. No sintético, a diferença relativa ficou entre aproximadamente 0,9\% e 4,0\% nas primeiras medições e terminou entre 1,4\% e 1,9\%; portanto, não diminuiu de forma geral com a perda. No MNIST, a perda de H10.4 continua caindo até a época 1.500: de cerca de 2,1 para 0,295--0,557 quando $\eta\le 2$, sem se aproximar de zero. A diferença relativa da Figura~\ref{fig:h105-mnist} passa de 0,158 para 0,064 ($\eta=0{,}5$), de 0,101 para 0,084 ($\eta=1$) e de 0,841 para 0,100 ($\eta=2$) entre o início e o fim; depois da queda inicial, o patamar permanece enquanto a perda segue diminuindo. Para $\eta=4$ a diferença sai de um pico da ordem de $10^{1}$ e termina em 1,05, com perda final 7,73. H10.5 não foi apoiada como regra geral, nem no sintético, onde a perda ficou abaixo de $10^{-3}$, nem no MNIST de 1.500 épocas.
+Na regressão logística, $H=F_{\mathrm{modelo}}$ exatamente, em concordância com a Proposição 10.7. No MLP, a proximidade observada entre os autovalores não implica identidade: a Equação~\ref{eq:gn} contém o resíduo de curvatura dos logits \cite{martens2020}. No sintético, a diferença relativa ficou entre aproximadamente 0,9\% e 4,0\% nas primeiras medições e terminou entre 1,4\% e 1,9\%; portanto, não diminuiu de forma geral com a perda. No MNIST, a perda de H10.4 continua caindo até a época 1.500: de cerca de 2,1 para 0,295--0,557 quando $\eta\le 2$, sem se aproximar de zero. A diferença relativa da Figura~\ref{fig:h105-mnist} passa de 0,175 para 0,074 ($\eta=0{,}5$), de 0,117 para 0,091 ($\eta=1$) e de 1,203 para 0,104 ($\eta=2$) entre o início e o fim; depois da queda inicial, o patamar permanece enquanto a perda segue diminuindo. Para $\eta=4$, picos estreitos associados a cruzamentos de $\lmax(H)\approx 0$ elevam a média inicial, enquanto a mediana cai de $0{,}792$ para $0{,}336$ e a perda final sobe para 7,73. H10.5 não foi apoiada como regra geral, nem no sintético, onde a perda ficou abaixo de $10^{-3}$, nem no MNIST de 1.500 épocas.
 
 \subsection{Passo do gradiente e referência quadrática}
 
