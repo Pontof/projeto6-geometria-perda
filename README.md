@@ -51,3 +51,21 @@ As primeiras seções de resultados em `notebooks/hipoteses_B2.ipynb` preservam
 execuções históricas com outras taxas. As seções de execuções corrigidas e os
 arquivos `experiments/results/` registram as rodadas atuais; o MNIST segue o
 horizonte de 1.500 épocas e as medições espectrais ocorrem em todas as épocas.
+
+## Divisão das atividades
+
+### Subprojeto 6A
+
+Alexandre Areas: (teoria e veriﬁcação): Proposições 10.5 e 10.6; testes que comparam
+as fórmulas fechadas com a diferenciação automática; seção de modelo do relatório.
+
+Gabriel Brito: (experimentos): injeção de ruído reprodutível, laço de treino com
+registro, cálculo das estatísticas de trajetória e das AUROC, figuras.
+
+### Subprojeto 6B
+
+Murilo Sardinha: (teoria e métodos): Proposições 10.7-10.9; implementação de New-
+ton/IRLS e do gradiente natural amortecido com testes.
+
+Carlos Vítor Alvim: (espectro e dinâmica): monitoramento de λmax(H) e λmax(F) durante
+o treino; experimentos de passo e de reescala; figuras.
